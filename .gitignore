@@ -2,3 +2,7 @@
 /scribe.exe
 *.test
 coverage.out
+*.db
+*.db-journal
+*.db-wal
+*.db-shm

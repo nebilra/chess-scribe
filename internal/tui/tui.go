@@ -22,9 +22,32 @@ import (
 // EngineFunc returns the engine's move for a position.
 type EngineFunc func(*chess.Position) (*chess.Move, error)
 
+// Attempt is one submitted move, accepted or not.
+type Attempt struct {
+	Typed      string
+	Result     san.Result
+	Declined   bool
+	Keystrokes int
+	Backspaces int
+	MSFirstKey int
+	MSTotal    int
+}
+
+// Recorder persists one submission. A nil recorder disables logging.
+type Recorder func(Attempt) error
+
 type engineResult struct {
 	move *chess.Move
 	err  error
+}
+
+type pendingCorrection struct {
+	res        san.Result
+	typed      string
+	keystrokes int
+	backspaces int
+	msFirstKey int
+	msTotal    int
 }
 
 func Available(stdin io.Reader, stdout io.Writer) bool {
@@ -39,7 +62,7 @@ func Available(stdin io.Reader, stdout io.Writer) bool {
 	return true
 }
 
-func Play(g *game.Game, input *os.File, output io.Writer, player chess.Color, bestMove EngineFunc) (int, error) {
+func Play(g *game.Game, input *os.File, output io.Writer, player chess.Color, bestMove EngineFunc, record Recorder) (int, error) {
 	if g == nil {
 		return 1, errors.New("tui: no game")
 	}
@@ -58,11 +81,38 @@ func Play(g *game.Game, input *os.File, output io.Writer, player chess.Color, be
 	status := ""
 	engineStatus := ""
 	boardDirty := true
-	var pending *san.Result
+	var pending *pendingCorrection
 	engineBusy := false
 	fatal := false
 	quit := false
 	engineCh := make(chan engineResult, 1)
+
+	attemptStart := time.Now()
+	var firstKey time.Time
+	keystrokes := 0
+	backspaces := 0
+	resetAttempt := func() {
+		attemptStart = time.Now()
+		firstKey = time.Time{}
+		keystrokes = 0
+		backspaces = 0
+	}
+	captureStats := func() (int, int, int, int) {
+		msFirst := 0
+		if !firstKey.IsZero() {
+			msFirst = int(firstKey.Sub(attemptStart).Milliseconds())
+		}
+		return keystrokes, backspaces, msFirst, int(time.Since(attemptStart).Milliseconds())
+	}
+	logAttempt := func(a Attempt) string {
+		if record == nil {
+			return ""
+		}
+		if err := record(a); err != nil {
+			return err.Error()
+		}
+		return ""
+	}
 
 	keyCh := make(chan byte, 32)
 	go readKeys(input, keyCh)
@@ -100,13 +150,28 @@ func Play(g *game.Game, input *os.File, output io.Writer, player chess.Color, be
 		}()
 	}
 
-	apply := func(res san.Result) {
+	apply := func(res san.Result, typed string, keys, backs, msFirst, msTotal int) {
+		logErr := logAttempt(Attempt{
+			Typed:      typed,
+			Result:     res,
+			Keystrokes: keys,
+			Backspaces: backs,
+			MSFirstKey: msFirst,
+			MSTotal:    msTotal,
+		})
+		resetAttempt()
 		if err := g.Apply(res); err != nil {
 			status = "apply: " + err.Error()
+			if logErr != "" {
+				status += " · log: " + logErr
+			}
 			return
 		}
 		buffer = ""
 		status = verdict(res)
+		if logErr != "" {
+			status += " · log: " + logErr
+		}
 		boardDirty = true
 		if !g.IsOver() && g.Turn() != player {
 			startEngine()
@@ -131,16 +196,36 @@ func Play(g *game.Game, input *os.File, output io.Writer, player chess.Color, be
 			return
 		}
 		res := state.Result
+		keys, backs, msFirst, msTotal := captureStats()
 		switch res.Outcome {
 		case san.Rejected:
+			logErr := logAttempt(Attempt{
+				Typed:      buffer,
+				Result:     res,
+				Keystrokes: keys,
+				Backspaces: backs,
+				MSFirstKey: msFirst,
+				MSTotal:    msTotal,
+			})
+			resetAttempt()
 			buffer = ""
 			status = "✗ " + res.Explanation
+			if logErr != "" {
+				status += " · log: " + logErr
+			}
 		case san.Corrected:
+			pending = &pendingCorrection{
+				res:        res,
+				typed:      buffer,
+				keystrokes: keys,
+				backspaces: backs,
+				msFirstKey: msFirst,
+				msTotal:    msTotal,
+			}
 			buffer = ""
-			pending = &res
-			status = "Did you mean " + res.Suggestion + "? [y/n]"
+			status = "Did you mean " + res.Suggestion + "? [y/N]"
 		default:
-			apply(res)
+			apply(res, buffer, keys, backs, msFirst, msTotal)
 		}
 	}
 
@@ -161,13 +246,26 @@ func Play(g *game.Game, input *os.File, output io.Writer, player chess.Color, be
 		if pending == nil {
 			return
 		}
-		res := *pending
+		p := pending
 		pending = nil
 		if b == 'y' || b == 'Y' {
-			apply(res)
+			apply(p.res, p.typed, p.keystrokes, p.backspaces, p.msFirstKey, p.msTotal)
 			return
 		}
+		logErr := logAttempt(Attempt{
+			Typed:      p.typed,
+			Result:     p.res,
+			Declined:   true,
+			Keystrokes: p.keystrokes,
+			Backspaces: p.backspaces,
+			MSFirstKey: p.msFirstKey,
+			MSTotal:    p.msTotal,
+		})
+		resetAttempt()
 		status = "Not played."
+		if logErr != "" {
+			status += " · log: " + logErr
+		}
 	}
 
 	escState := 0
@@ -207,14 +305,20 @@ func Play(g *game.Game, input *os.File, output io.Writer, player chess.Color, be
 		case b == 127 || b == 8:
 			if len(buffer) > 0 {
 				buffer = buffer[:len(buffer)-1]
+				backspaces++
 			}
 			status = ""
 			reanalyze()
 		case b == 21:
+			backspaces += len(buffer)
 			buffer = ""
 			stopTimer()
 			status = ""
 		case b >= 32 && b <= 126:
+			if firstKey.IsZero() {
+				firstKey = time.Now()
+			}
+			keystrokes++
 			buffer += string(b)
 			status = ""
 			reanalyze()
@@ -281,6 +385,8 @@ func Play(g *game.Game, input *os.File, output io.Writer, player chess.Color, be
 
 	if g.Turn() != player {
 		startEngine()
+	} else {
+		resetAttempt()
 	}
 	renderFull()
 	boardDirty = false
@@ -321,6 +427,7 @@ func Play(g *game.Game, input *os.File, output io.Writer, player chess.Color, be
 			buffer = ""
 			engineStatus = "engine: " + res.CanonicalSAN
 			boardDirty = true
+			resetAttempt()
 		}
 		if !quit && !fatal && !g.IsOver() {
 			if boardDirty {
@@ -338,6 +445,20 @@ func Play(g *game.Game, input *os.File, output io.Writer, player chess.Color, be
 		return 1, nil
 	}
 	if quit {
+		if pending != nil {
+			p := pending
+			pending = nil
+			_ = logAttempt(Attempt{
+				Typed:      p.typed,
+				Result:     p.res,
+				Declined:   true,
+				Keystrokes: p.keystrokes,
+				Backspaces: p.backspaces,
+				MSFirstKey: p.msFirstKey,
+				MSTotal:    p.msTotal,
+			})
+			resetAttempt()
+		}
 		return 0, nil
 	}
 	renderFinal()

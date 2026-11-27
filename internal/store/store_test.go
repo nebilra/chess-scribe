@@ -1,0 +1,243 @@
+package store
+
+import (
+	"database/sql"
+	"path/filepath"
+	"testing"
+
+	"github.com/patrix/chess-scribe/internal/san"
+)
+
+func testSession(t *testing.T, st *Store) int64 {
+	t.Helper()
+	id, err := st.StartSession(Session{
+		Mode:        "play",
+		PlayerColor: "white",
+		Level:       2,
+		StartFEN:    "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+	})
+	if err != nil {
+		t.Fatalf("StartSession: %v", err)
+	}
+	return id
+}
+
+func record(t *testing.T, st *Store, sessionID int64, outcome san.Outcome, class san.ErrorClass, resolved, canonical string) {
+	t.Helper()
+	err := st.Record(sessionID, Submission{
+		Ply:          1,
+		FENBefore:    "fen",
+		Typed:        "typed",
+		Normalized:   "normalized",
+		ResolvedUCI:  resolved,
+		CanonicalSAN: canonical,
+		Outcome:      outcome,
+		ErrorClass:   class,
+		Keystrokes:   3,
+		Backspaces:   1,
+		MSFirstKey:   120,
+		MSTotal:      800,
+	})
+	if err != nil {
+		t.Fatalf("Record: %v", err)
+	}
+}
+
+func TestSummary(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "scribe.db")
+	st, err := Open(path)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+
+	sessionID := testSession(t, st)
+	record(t, st, sessionID, san.Exact, "", "e2e4", "e4")
+	record(t, st, sessionID, san.Inexact, san.LongAlgebraic, "e2e4", "e4")
+	record(t, st, sessionID, san.Rejected, san.ChessError, "", "")
+	record(t, st, sessionID, san.Corrected, san.FuzzyTypo, "g1f3", "Nf3")
+	record(t, st, sessionID, san.Rejected, san.DisambiguationMissing, "", "")
+	record(t, st, sessionID, san.Exact, "", "b1c3", "Nc3")
+
+	summary, err := st.Summary(sessionID)
+	if err != nil {
+		t.Fatalf("Summary: %v", err)
+	}
+	if summary.Accepted != 4 {
+		t.Errorf("Accepted = %d, want 4", summary.Accepted)
+	}
+	if summary.Exact != 2 {
+		t.Errorf("Exact = %d, want 2", summary.Exact)
+	}
+	if summary.Errors != 4 {
+		t.Errorf("Errors = %d, want 4", summary.Errors)
+	}
+	if summary.ExactRate() != 0.5 {
+		t.Errorf("ExactRate = %v, want 0.5", summary.ExactRate())
+	}
+	if summary.ErrorsPer100() != 100 {
+		t.Errorf("ErrorsPer100 = %v, want 100", summary.ErrorsPer100())
+	}
+
+	wantClasses := []ClassCount{
+		{Class: san.ChessError, Count: 1},
+		{Class: san.DisambiguationMissing, Count: 1},
+		{Class: san.FuzzyTypo, Count: 1},
+		{Class: san.LongAlgebraic, Count: 1},
+	}
+	if len(summary.Classes) != len(wantClasses) {
+		t.Fatalf("Classes = %+v, want %+v", summary.Classes, wantClasses)
+	}
+	for i := range wantClasses {
+		if summary.Classes[i] != wantClasses[i] {
+			t.Errorf("Classes[%d] = %+v, want %+v", i, summary.Classes[i], wantClasses[i])
+		}
+	}
+
+	if err := st.EndSession(sessionID, "win"); err != nil {
+		t.Fatalf("EndSession: %v", err)
+	}
+	var result, ended sql.NullString
+	if err := st.db.QueryRow(`SELECT result, ended_at FROM session WHERE id = ?`, sessionID).Scan(&result, &ended); err != nil {
+		t.Fatalf("query session: %v", err)
+	}
+	if !result.Valid || result.String != "win" {
+		t.Errorf("result = %+v, want win", result)
+	}
+	if !ended.Valid || ended.String == "" {
+		t.Errorf("ended_at = %+v, want a timestamp", ended)
+	}
+
+	if err := st.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	reopened, err := Open(path)
+	if err != nil {
+		t.Fatalf("reopen: %v", err)
+	}
+	defer func() { _ = reopened.Close() }()
+	persisted, err := reopened.Summary(sessionID)
+	if err != nil {
+		t.Fatalf("Summary after reopen: %v", err)
+	}
+	if persisted.Accepted != 4 || persisted.Exact != 2 || persisted.Errors != 4 {
+		t.Fatalf("persisted summary = %+v", persisted)
+	}
+}
+
+func TestEmptySummary(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "scribe.db")
+	st, err := Open(path)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+
+	sessionID := testSession(t, st)
+	summary, err := st.Summary(sessionID)
+	if err != nil {
+		t.Fatalf("Summary: %v", err)
+	}
+	if summary.Accepted != 0 || summary.Exact != 0 || summary.Errors != 0 {
+		t.Fatalf("summary = %+v, want zeroes", summary)
+	}
+	if summary.ExactRate() != 0 || summary.ErrorsPer100() != 0 {
+		t.Fatalf("rates = %v/%v, want zeroes", summary.ExactRate(), summary.ErrorsPer100())
+	}
+	if len(summary.Classes) != 0 {
+		t.Fatalf("Classes = %+v, want empty", summary.Classes)
+	}
+}
+
+func TestOpenRejectsEmptyPath(t *testing.T) {
+	if _, err := Open(""); err == nil {
+		t.Fatal("Open accepted an empty path")
+	}
+}
+
+func TestStartSessionRejectsInvalidMode(t *testing.T) {
+	st, err := Open(filepath.Join(t.TempDir(), "scribe.db"))
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+	if _, err := st.StartSession(Session{Mode: "analysis", StartFEN: "fen"}); err == nil {
+		t.Fatal("StartSession accepted an invalid mode")
+	}
+}
+
+func TestRecordRejectsEmptyOutcome(t *testing.T) {
+	st, err := Open(filepath.Join(t.TempDir(), "scribe.db"))
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+	sessionID := testSession(t, st)
+	if err := st.Record(sessionID, Submission{Outcome: ""}); err == nil {
+		t.Fatal("Record accepted an empty outcome")
+	}
+}
+
+func TestRecordNullability(t *testing.T) {
+	st, err := Open(filepath.Join(t.TempDir(), "scribe.db"))
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+	sessionID := testSession(t, st)
+
+	if err := st.Record(sessionID, Submission{
+		Ply:          1,
+		FENBefore:    "fen",
+		Typed:        "exact",
+		Outcome:      san.Exact,
+		ResolvedUCI:  "e2e4",
+		CanonicalSAN: "e4",
+	}); err != nil {
+		t.Fatalf("Record exact: %v", err)
+	}
+	if err := st.Record(sessionID, Submission{
+		Ply:        1,
+		FENBefore:  "fen",
+		Typed:      "rejected",
+		Outcome:    san.Rejected,
+		ErrorClass: san.ChessError,
+	}); err != nil {
+		t.Fatalf("Record rejected: %v", err)
+	}
+
+	var class, resolved, canonical sql.NullString
+	if err := st.db.QueryRow(
+		`SELECT error_class, resolved_uci, canonical_san FROM submission WHERE typed = 'exact'`,
+	).Scan(&class, &resolved, &canonical); err != nil {
+		t.Fatalf("query exact: %v", err)
+	}
+	if class.Valid {
+		t.Errorf("exact class = %+v, want NULL", class)
+	}
+	if !resolved.Valid || !canonical.Valid {
+		t.Errorf("exact resolved/canonical = %+v/%+v, want values", resolved, canonical)
+	}
+
+	if err := st.db.QueryRow(
+		`SELECT error_class, resolved_uci, canonical_san FROM submission WHERE typed = 'rejected'`,
+	).Scan(&class, &resolved, &canonical); err != nil {
+		t.Fatalf("query rejected: %v", err)
+	}
+	if !class.Valid || class.String != string(san.ChessError) {
+		t.Errorf("rejected class = %+v, want chess_error", class)
+	}
+	if resolved.Valid || canonical.Valid {
+		t.Errorf("rejected resolved/canonical = %+v/%+v, want NULL", resolved, canonical)
+	}
+}
+
+func TestDefaultPath(t *testing.T) {
+	path, err := DefaultPath()
+	if err != nil {
+		t.Fatalf("DefaultPath: %v", err)
+	}
+	if path == "" {
+		t.Fatal("DefaultPath returned an empty path")
+	}
+}

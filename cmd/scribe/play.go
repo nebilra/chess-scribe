@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/corentings/chess/v2"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/patrix/chess-scribe/internal/engine"
 	"github.com/patrix/chess-scribe/internal/game"
 	"github.com/patrix/chess-scribe/internal/san"
+	"github.com/patrix/chess-scribe/internal/store"
 	"github.com/patrix/chess-scribe/internal/tui"
 )
 
@@ -23,12 +25,13 @@ func runPlay(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	enginePath := flags.String("engine", engine.DefaultPath, "path to a UCI engine")
 	colorFlag := flags.String("color", "white", "player colour: white or black")
 	fenFlag := flags.String("fen", "", "starting FEN (default: standard)")
+	dbFlag := flags.String("db", "", "SQLite database path")
 	lineMode := flags.Bool("line", false, "force the line-based loop")
 	if err := flags.Parse(args); err != nil {
 		return 2
 	}
 	if flags.NArg() != 0 {
-		fmt.Fprintln(stderr, `usage: scribe play [--engine PATH] [--color white|black] [--fen FEN] [--line]`)
+		fmt.Fprintln(stderr, `usage: scribe play [--engine PATH] [--color white|black] [--fen FEN] [--db PATH] [--line]`)
 		return 2
 	}
 	playerColor, ok := parseColor(*colorFlag)
@@ -54,21 +57,100 @@ func runPlay(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	defer func() { _ = eng.Close() }()
 
-	if !*lineMode && tui.Available(stdin, stdout) {
-		in, _ := stdin.(*os.File)
-		code, err := tui.Play(g, in, stdout, playerColor, eng.BestMove)
+	dbPath := *dbFlag
+	if dbPath == "" {
+		dbPath, err = store.DefaultPath()
 		if err != nil {
-			fmt.Fprintf(stderr, "tui: %v\n", err)
+			fmt.Fprintf(stderr, "database: %v\n", err)
 			return 1
 		}
-		return code
+	}
+	st, err := store.Open(dbPath)
+	if err != nil {
+		fmt.Fprintf(stderr, "database: %v\n", err)
+		return 1
+	}
+	defer func() { _ = st.Close() }()
+
+	sessionID, err := st.StartSession(store.Session{
+		Mode:        "play",
+		PlayerColor: strings.ToLower(colorName(playerColor)),
+		Level:       engine.Skill,
+		StartFEN:    g.FEN(),
+	})
+	if err != nil {
+		fmt.Fprintf(stderr, "session: %v\n", err)
+		return 1
 	}
 
-	scanner := bufio.NewScanner(stdin)
+	var recordErr error
+	record := func(a tui.Attempt) error {
+		res := a.Result
+		outcome := res.Outcome
+		if a.Declined {
+			outcome = san.Rejected
+		}
+		resolved, canonical := "", ""
+		if outcome != san.Rejected && res.Move != nil {
+			resolved = (chess.UCINotation{}).Encode(g.Position(), res.Move)
+			canonical = res.CanonicalSAN
+		}
+		err := st.Record(sessionID, store.Submission{
+			Ply:          g.Position().Ply(),
+			FENBefore:    g.FEN(),
+			Typed:        a.Typed,
+			Normalized:   san.Normalize(a.Typed),
+			ResolvedUCI:  resolved,
+			CanonicalSAN: canonical,
+			Outcome:      outcome,
+			ErrorClass:   res.Class,
+			Keystrokes:   a.Keystrokes,
+			Backspaces:   a.Backspaces,
+			MSFirstKey:   a.MSFirstKey,
+			MSTotal:      a.MSTotal,
+			HintLevel:    0,
+		})
+		if err != nil {
+			recordErr = err
+		}
+		return err
+	}
+
+	exitCode := 0
+	if !*lineMode && tui.Available(stdin, stdout) {
+		in, _ := stdin.(*os.File)
+		code, err := tui.Play(g, in, stdout, playerColor, eng.BestMove, record)
+		if err != nil {
+			fmt.Fprintf(stderr, "tui: %v\n", err)
+			exitCode = 1
+		} else {
+			exitCode = code
+		}
+	} else {
+		exitCode = runLine(g, bufio.NewScanner(stdin), stdout, stderr, playerColor, eng, record)
+	}
+
+	result := sessionResult(g, playerColor)
+	if err := st.EndSession(sessionID, result); err != nil {
+		fmt.Fprintf(stderr, "session: %v\n", err)
+	}
+	if recordErr != nil {
+		fmt.Fprintf(stderr, "log: %v\n", recordErr)
+	}
+	summary, err := st.Summary(sessionID)
+	if err != nil {
+		fmt.Fprintf(stderr, "summary: %v\n", err)
+	} else {
+		printSummary(stdout, summary, result)
+	}
+	return exitCode
+}
+
+func runLine(g *game.Game, scanner *bufio.Scanner, stdout, stderr io.Writer, player chess.Color, eng *engine.Engine, record tui.Recorder) int {
 	for !g.IsOver() {
 		printPosition(stdout, g)
 
-		if g.Turn() != playerColor {
+		if g.Turn() != player {
 			move, err := eng.BestMove(g.Position())
 			if err != nil {
 				fmt.Fprintf(stderr, "engine: %v\n", err)
@@ -84,11 +166,13 @@ func runPlay(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		}
 
 		fmt.Fprint(stdout, "> ")
+		attemptStart := time.Now()
 		if !scanner.Scan() {
 			fmt.Fprintln(stdout)
 			return 0
 		}
-		line := strings.TrimSpace(scanner.Text())
+		rawLine := strings.TrimSuffix(scanner.Text(), "\r")
+		line := strings.TrimSpace(rawLine)
 		switch line {
 		case "":
 			continue
@@ -98,25 +182,31 @@ func runPlay(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stdout, "Type SAN moves. q quits, ? shows this help.")
 			continue
 		}
+		msTotal := int(time.Since(attemptStart).Milliseconds())
 
 		result := g.Resolve(line)
-		switch result.Outcome {
-		case san.Rejected:
+		if result.Outcome == san.Rejected {
+			logLine(record, rawLine, result, false, msTotal)
 			fmt.Fprintf(stdout, "✗ %s\n", result.Explanation)
 			continue
-		case san.Corrected:
+		}
+
+		if result.Outcome == san.Corrected {
 			fmt.Fprintf(stdout, "Did you mean %s? [y/N] ", result.Suggestion)
 			if !scanner.Scan() {
 				fmt.Fprintln(stdout)
+				logLine(record, rawLine, result, true, msTotal)
 				return 0
 			}
 			answer := strings.ToLower(strings.TrimSpace(scanner.Text()))
 			if answer != "y" && answer != "yes" {
+				logLine(record, rawLine, result, true, msTotal)
 				fmt.Fprintln(stdout, "Not played.")
 				continue
 			}
 		}
 
+		logLine(record, rawLine, result, false, msTotal)
 		if err := g.Apply(result); err != nil {
 			fmt.Fprintf(stderr, "apply: %v\n", err)
 			return 1
@@ -133,6 +223,35 @@ func runPlay(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 
 	printFinal(stdout, g)
 	return 0
+}
+
+func logLine(record tui.Recorder, typed string, result san.Result, declined bool, msTotal int) {
+	if record == nil {
+		return
+	}
+	_ = record(tui.Attempt{
+		Typed:    typed,
+		Result:   result,
+		Declined: declined,
+		MSTotal:  msTotal,
+	})
+}
+
+func sessionResult(g *game.Game, player chess.Color) string {
+	if !g.IsOver() {
+		return "abandoned"
+	}
+	if g.Status() == chess.Checkmate {
+		winner := chess.White
+		if g.Turn() == chess.White {
+			winner = chess.Black
+		}
+		if winner == player {
+			return "win"
+		}
+		return "loss"
+	}
+	return "draw"
 }
 
 func printPosition(w io.Writer, g *game.Game) {
