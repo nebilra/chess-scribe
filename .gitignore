@@ -1,0 +1,4 @@
+/scribe
+/scribe.exe
+*.test
+coverage.out
