@@ -22,6 +22,15 @@ func TestASCII(t *testing.T) {
 	}
 }
 
+func TestASCIIMarked(t *testing.T) {
+	board := ASCIIMarked(chess.StartingPosition(), map[chess.Square]byte{
+		chess.E4: '?',
+	})
+	if !strings.Contains(board, "4 . . . . ? . . .  4") {
+		t.Fatalf("board missing marker:\n%s", board)
+	}
+}
+
 func TestPieceChar(t *testing.T) {
 	tests := []struct {
 		piece chess.Piece

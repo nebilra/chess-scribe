@@ -241,3 +241,53 @@ func TestDefaultPath(t *testing.T) {
 		t.Fatal("DefaultPath returned an empty path")
 	}
 }
+
+func TestMigrationAddsDrillType(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "old.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatalf("sql.Open: %v", err)
+	}
+	if _, err := db.Exec(`CREATE TABLE session (
+		id           INTEGER PRIMARY KEY,
+		mode         TEXT NOT NULL CHECK (mode IN ('play','drill')),
+		started_at   TEXT NOT NULL,
+		ended_at     TEXT,
+		player_color TEXT,
+		level        INTEGER,
+		start_fen    TEXT NOT NULL,
+		result       TEXT
+	)`); err != nil {
+		t.Fatalf("create old session: %v", err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatalf("close old db: %v", err)
+	}
+
+	st, err := Open(path)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+
+	rows, err := st.db.Query(`PRAGMA table_info(session)`)
+	if err != nil {
+		t.Fatalf("table_info: %v", err)
+	}
+	defer rows.Close()
+	found := false
+	for rows.Next() {
+		var cid, notNull, primaryKey int
+		var name, columnType string
+		var defaultValue sql.NullString
+		if err := rows.Scan(&cid, &name, &columnType, &notNull, &defaultValue, &primaryKey); err != nil {
+			t.Fatalf("scan: %v", err)
+		}
+		if name == "drill_type" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("drill_type column was not added")
+	}
+}

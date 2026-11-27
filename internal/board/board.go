@@ -12,13 +12,21 @@ import (
 )
 
 func ASCII(pos *chess.Position) string {
+	return ASCIIMarked(pos, nil)
+}
+
+func ASCIIMarked(pos *chess.Position, marks map[chess.Square]byte) string {
 	var b strings.Builder
 	b.WriteString("\n  a b c d e f g h\n")
 	for rank := 7; rank >= 0; rank-- {
 		fmt.Fprintf(&b, "%d ", rank+1)
 		for file := 0; file < 8; file++ {
-			piece := pos.Board().Piece(chess.NewSquare(chess.File(file), chess.Rank(rank)))
-			b.WriteByte(pieceChar(piece))
+			square := chess.NewSquare(chess.File(file), chess.Rank(rank))
+			if mark, ok := marks[square]; ok {
+				b.WriteByte(mark)
+			} else {
+				b.WriteByte(pieceChar(pos.Board().Piece(square)))
+			}
 			b.WriteByte(' ')
 		}
 		fmt.Fprintf(&b, " %d\n", rank+1)

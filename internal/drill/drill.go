@@ -1,0 +1,256 @@
+// Package drill builds notation exercises from baked-in games, ambiguity
+// positions, coordinates, and the player's own rejected submissions.
+package drill
+
+import (
+	"errors"
+	"fmt"
+	"math/rand"
+	"strings"
+
+	"github.com/corentings/chess/v2"
+
+	"github.com/patrix/chess-scribe/internal/san"
+)
+
+type Kind string
+
+const (
+	Transcribe  Kind = "transcribe"
+	Ambiguity   Kind = "ambiguity"
+	Coordinate  Kind = "coordinate"
+	ErrorReplay Kind = "error_replay"
+)
+
+var ErrNoErrors = errors.New("drill: no replayable errors")
+
+type Drill struct {
+	Kind   Kind
+	FEN    string
+	Move   *chess.Move
+	UCI    string
+	SAN    string
+	Square chess.Square
+}
+
+type ErrorCase struct {
+	FEN string
+	UCI string
+	SAN string
+}
+
+func ParseKind(s string) (Kind, bool) {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "transcribe":
+		return Transcribe, true
+	case "ambiguity":
+		return Ambiguity, true
+	case "coordinate":
+		return Coordinate, true
+	case "error-replay", "error_replay", "errors":
+		return ErrorReplay, true
+	}
+	return "", false
+}
+
+func (d Drill) Prompt() string {
+	if d.Kind == Coordinate {
+		return "Name the highlighted square."
+	}
+	return "Write the highlighted move."
+}
+
+func (d Drill) Position() (*chess.Position, error) {
+	var pos chess.Position
+	if err := pos.UnmarshalText([]byte(d.FEN)); err != nil {
+		return nil, err
+	}
+	return &pos, nil
+}
+
+func (d Drill) Grade(typed string) san.Result {
+	if d.Kind == Coordinate {
+		answer := strings.ToLower(strings.TrimSpace(typed))
+		target := d.Square.String()
+		if answer == target {
+			return san.Result{Outcome: san.Exact, Explanation: "Correct."}
+		}
+		return san.Result{
+			Outcome:     san.Rejected,
+			Class:       san.Unknown,
+			Suggestion:  target,
+			Explanation: "The highlighted square is " + target + ".",
+		}
+	}
+
+	pos, err := d.Position()
+	if err != nil {
+		return san.Result{
+			Outcome:     san.Rejected,
+			Class:       san.Unknown,
+			Explanation: "That drill position could not be loaded.",
+		}
+	}
+	result := san.Resolve(pos, typed)
+	if result.Outcome == san.Rejected {
+		return result
+	}
+	if result.Move == nil {
+		return san.Result{
+			Outcome:     san.Rejected,
+			Class:       san.Unknown,
+			Suggestion:  d.SAN,
+			Explanation: "That is not the highlighted move.",
+		}
+	}
+	if (chess.UCINotation{}).Encode(pos, result.Move) == d.UCI {
+		return result
+	}
+	return san.Result{
+		Outcome:     san.Rejected,
+		Class:       san.ChessError,
+		Suggestion:  d.SAN,
+		Explanation: "That move is legal, but the highlighted move is " + d.SAN + ".",
+	}
+}
+
+func Generate(kind Kind, r *rand.Rand, count int, errorCases []ErrorCase) ([]Drill, error) {
+	if r == nil {
+		return nil, errors.New("drill: nil random source")
+	}
+	if count <= 0 {
+		return nil, errors.New("drill: count must be positive")
+	}
+	switch kind {
+	case Transcribe:
+		all, err := transcribeDrills()
+		if err != nil {
+			return nil, err
+		}
+		return cycle(all, count, r), nil
+	case Ambiguity:
+		all, err := ambiguityDrills()
+		if err != nil {
+			return nil, err
+		}
+		return cycle(all, count, r), nil
+	case Coordinate:
+		return coordinateDrills(count, r), nil
+	case ErrorReplay:
+		all, err := errorReplayDrills(errorCases, r)
+		if err != nil {
+			return nil, err
+		}
+		if len(all) > count {
+			all = all[:count]
+		}
+		return all, nil
+	default:
+		return nil, fmt.Errorf("drill: unknown kind %q", kind)
+	}
+}
+
+func transcribeDrills() ([]Drill, error) {
+	var drills []Drill
+	for lineIndex, line := range transcribeLines {
+		pos := chess.StartingPosition()
+		for moveIndex, token := range line {
+			result := san.Resolve(pos, token)
+			if result.Outcome == san.Rejected || result.Move == nil {
+				return nil, fmt.Errorf("drill: transcribe line %d move %d %q: %s", lineIndex, moveIndex, token, result.Explanation)
+			}
+			drills = append(drills, Drill{
+				Kind: Transcribe,
+				FEN:  pos.String(),
+				Move: result.Move,
+				UCI:  (chess.UCINotation{}).Encode(pos, result.Move),
+				SAN:  result.CanonicalSAN,
+			})
+			pos = pos.Update(result.Move)
+		}
+	}
+	return drills, nil
+}
+
+func ambiguityDrills() ([]Drill, error) {
+	var drills []Drill
+	for _, c := range ambiguityCases {
+		var pos chess.Position
+		if err := pos.UnmarshalText([]byte(c.FEN)); err != nil {
+			return nil, fmt.Errorf("drill: ambiguity FEN %q: %w", c.FEN, err)
+		}
+		result := san.Resolve(&pos, c.SAN)
+		if result.Outcome == san.Rejected || result.Move == nil {
+			return nil, fmt.Errorf("drill: ambiguity move %q: %s", c.SAN, result.Explanation)
+		}
+		drills = append(drills, Drill{
+			Kind: Ambiguity,
+			FEN:  pos.String(),
+			Move: result.Move,
+			UCI:  (chess.UCINotation{}).Encode(&pos, result.Move),
+			SAN:  result.CanonicalSAN,
+		})
+	}
+	return drills, nil
+}
+
+func coordinateDrills(count int, r *rand.Rand) []Drill {
+	const emptyBoard = "8/8/8/8/8/8/8/8 w - - 0 1"
+	drills := make([]Drill, 0, count)
+	for i := 0; i < count; i++ {
+		square := chess.NewSquare(chess.File(r.Intn(8)), chess.Rank(r.Intn(8)))
+		drills = append(drills, Drill{
+			Kind:   Coordinate,
+			FEN:    emptyBoard,
+			Square: square,
+		})
+	}
+	return drills
+}
+
+func errorReplayDrills(cases []ErrorCase, r *rand.Rand) ([]Drill, error) {
+	drills := make([]Drill, 0, len(cases))
+	for _, c := range cases {
+		var pos chess.Position
+		if err := pos.UnmarshalText([]byte(c.FEN)); err != nil {
+			continue
+		}
+		move, err := (chess.UCINotation{}).Decode(&pos, c.UCI)
+		if err != nil {
+			continue
+		}
+		sanText := c.SAN
+		if sanText == "" {
+			sanText = (chess.AlgebraicNotation{}).Encode(&pos, move)
+		}
+		drills = append(drills, Drill{
+			Kind: ErrorReplay,
+			FEN:  pos.String(),
+			Move: move,
+			UCI:  c.UCI,
+			SAN:  sanText,
+		})
+	}
+	if len(drills) == 0 {
+		return nil, ErrNoErrors
+	}
+	r.Shuffle(len(drills), func(i, j int) { drills[i], drills[j] = drills[j], drills[i] })
+	return drills, nil
+}
+
+func cycle(all []Drill, count int, r *rand.Rand) []Drill {
+	if len(all) == 0 {
+		return nil
+	}
+	out := make([]Drill, 0, count)
+	for len(out) < count {
+		r.Shuffle(len(all), func(i, j int) { all[i], all[j] = all[j], all[i] })
+		for _, d := range all {
+			out = append(out, d)
+			if len(out) == count {
+				break
+			}
+		}
+	}
+	return out
+}

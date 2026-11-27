@@ -17,8 +17,15 @@ func main() {
 }
 
 func dispatch(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	if len(args) > 0 && args[0] == "play" {
-		return runPlay(args[1:], stdin, stdout, stderr)
+	if len(args) > 0 {
+		switch args[0] {
+		case "play":
+			return runPlay(args[1:], stdin, stdout, stderr)
+		case "drill":
+			return runDrill(args[1:], stdin, stdout, stderr)
+		case "progress":
+			return runProgress(args[1:], stdout, stderr)
+		}
 	}
 	return run(args, stdout, stderr)
 }

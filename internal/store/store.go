@@ -24,7 +24,8 @@ const (
 		player_color TEXT,
 		level        INTEGER,
 		start_fen    TEXT NOT NULL,
-		result       TEXT
+		result       TEXT,
+		drill_type   TEXT
 	)`
 
 	schemaSubmission = `CREATE TABLE IF NOT EXISTS submission (
@@ -59,6 +60,7 @@ type Session struct {
 	PlayerColor string
 	Level       int
 	StartFEN    string
+	DrillType   string
 }
 
 type Submission struct {
@@ -153,6 +155,35 @@ func migrate(db *sql.DB) error {
 			return fmt.Errorf("store: migrate: %w", err)
 		}
 	}
+	if err := ensureColumn(db, "session", "drill_type", "TEXT"); err != nil {
+		return err
+	}
+	return nil
+}
+
+func ensureColumn(db *sql.DB, table, column, columnType string) error {
+	rows, err := db.Query("PRAGMA table_info(" + table + ")")
+	if err != nil {
+		return fmt.Errorf("store: inspect %s: %w", table, err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var cid, notNull, primaryKey int
+		var name, columnType string
+		var defaultValue sql.NullString
+		if err := rows.Scan(&cid, &name, &columnType, &notNull, &defaultValue, &primaryKey); err != nil {
+			return fmt.Errorf("store: scan %s: %w", table, err)
+		}
+		if name == column {
+			return nil
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("store: iterate %s: %w", table, err)
+	}
+	if _, err := db.Exec("ALTER TABLE " + table + " ADD COLUMN " + column + " " + columnType); err != nil {
+		return fmt.Errorf("store: add %s.%s: %w", table, column, err)
+	}
 	return nil
 }
 
@@ -166,8 +197,9 @@ func (s *Store) Close() error {
 
 func (s *Store) StartSession(session Session) (int64, error) {
 	result, err := s.db.Exec(
-		`INSERT INTO session (mode, started_at, player_color, level, start_fen) VALUES (?, ?, ?, ?, ?)`,
+		`INSERT INTO session (mode, started_at, player_color, level, start_fen, drill_type) VALUES (?, ?, ?, ?, ?, ?)`,
 		session.Mode, now(), nullIfEmpty(session.PlayerColor), nullIfZero(session.Level), session.StartFEN,
+		nullIfEmpty(session.DrillType),
 	)
 	if err != nil {
 		return 0, fmt.Errorf("store: start session: %w", err)
@@ -201,7 +233,7 @@ func (s *Store) Record(sessionID int64, sub Submission) error {
 		sessionID, sub.Ply, sub.FENBefore, sub.Typed, nullIfEmpty(sub.Normalized),
 		nullIfEmpty(sub.ResolvedUCI), nullIfEmpty(sub.CanonicalSAN),
 		string(sub.Outcome), nullIfEmpty(string(sub.ErrorClass)),
-		sub.Keystrokes, sub.Backspaces, nullIfZero(sub.MSFirstKey), nullIfZero(sub.MSTotal),
+		sub.Keystrokes, sub.Backspaces, nullIfZero(sub.MSFirstKey), sub.MSTotal,
 		sub.HintLevel, now(),
 	); err != nil {
 		return fmt.Errorf("store: record submission: %w", err)
