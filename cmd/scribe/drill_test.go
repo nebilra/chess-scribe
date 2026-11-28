@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"database/sql"
 	"math/rand"
 	"path/filepath"
 	"strings"
@@ -43,6 +44,86 @@ func TestRunDrillCoordinate(t *testing.T) {
 	}
 	if stderr.Len() != 0 {
 		t.Fatalf("stderr = %q, want empty", stderr.String())
+	}
+}
+
+func TestRunDrillCoordinateHint(t *testing.T) {
+	generated, err := drill.Generate(drill.Coordinate, rand.New(rand.NewSource(1)), 1, nil)
+	if err != nil {
+		t.Fatalf("Generate: %v", err)
+	}
+	target := generated[0].Square
+
+	var stdout, stderr bytes.Buffer
+	dbPath := filepath.Join(t.TempDir(), "drills.db")
+	code := runDrill(
+		[]string{"--type", "coordinate", "--count", "1", "--seed", "1", "--db", dbPath},
+		strings.NewReader("?\n"+target.String()+"\n"),
+		&stdout, &stderr,
+	)
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0 (stderr %q)", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "The file is "+target.File().String()+".") {
+		t.Fatalf("output missing file hint:\n%s", stdout.String())
+	}
+
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatalf("open database: %v", err)
+	}
+	defer func() { _ = db.Close() }()
+
+	var hintLevel, submissions int
+	if err := db.QueryRow(`SELECT hint_level FROM submission`).Scan(&hintLevel); err != nil {
+		t.Fatalf("read hint level: %v", err)
+	}
+	if hintLevel != 1 {
+		t.Fatalf("hint_level = %d, want 1", hintLevel)
+	}
+	if err := db.QueryRow(`SELECT COUNT(*) FROM submission`).Scan(&submissions); err != nil {
+		t.Fatalf("count submissions: %v", err)
+	}
+	if submissions != 1 {
+		t.Fatalf("submissions = %d, want 1", submissions)
+	}
+}
+
+func TestRunDrillMoveHint(t *testing.T) {
+	generated, err := drill.Generate(drill.Transcribe, rand.New(rand.NewSource(2)), 1, nil)
+	if err != nil {
+		t.Fatalf("Generate: %v", err)
+	}
+	target := generated[0].SAN
+
+	var stdout, stderr bytes.Buffer
+	dbPath := filepath.Join(t.TempDir(), "drills.db")
+	code := runDrill(
+		[]string{"--type", "transcribe", "--count", "1", "--seed", "2", "--db", dbPath},
+		strings.NewReader("?\n?\n"+target+"\n"),
+		&stdout, &stderr,
+	)
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0 (stderr %q)", code, stderr.String())
+	}
+	for _, want := range []string{"The piece is a ", "It starts on "} {
+		if !strings.Contains(stdout.String(), want) {
+			t.Fatalf("output missing %q:\n%s", want, stdout.String())
+		}
+	}
+
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatalf("open database: %v", err)
+	}
+	defer func() { _ = db.Close() }()
+
+	var hintLevel int
+	if err := db.QueryRow(`SELECT hint_level FROM submission`).Scan(&hintLevel); err != nil {
+		t.Fatalf("read hint level: %v", err)
+	}
+	if hintLevel != 2 {
+		t.Fatalf("hint_level = %d, want 2", hintLevel)
 	}
 }
 
@@ -142,7 +223,7 @@ func TestRunDrillErrorReplay(t *testing.T) {
 func TestRunProgressEmpty(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	dbPath := filepath.Join(t.TempDir(), "progress.db")
-	code := runProgress([]string{"--db", dbPath}, &stdout, &stderr)
+	code := runProgress([]string{"--db", dbPath}, strings.NewReader(""), &stdout, &stderr)
 	if code != 0 {
 		t.Fatalf("exit code = %d, want 0 (stderr %q)", code, stderr.String())
 	}

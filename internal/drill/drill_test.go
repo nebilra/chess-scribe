@@ -2,6 +2,7 @@ package drill
 
 import (
 	"math/rand"
+	"strings"
 	"testing"
 
 	"github.com/corentings/chess/v2"
@@ -125,6 +126,41 @@ func TestGradeWrongLegalMove(t *testing.T) {
 		return
 	}
 	t.Skip("position has only one legal move")
+}
+
+func TestDrillTargetAndNormalization(t *testing.T) {
+	move := Drill{Kind: Transcribe, SAN: "Nbd2"}
+	if got := move.Target(); got != "Nbd2" {
+		t.Errorf("move Target = %q, want Nbd2", got)
+	}
+	if got := move.NormalizeAnswer(" nbd2 "); got != "Nbd2" {
+		t.Errorf("move NormalizeAnswer = %q, want Nbd2", got)
+	}
+
+	coord := Drill{Kind: Coordinate, Square: chess.SquareFromString("e4")}
+	if got := coord.Target(); got != "e4" {
+		t.Errorf("coordinate Target = %q, want e4", got)
+	}
+	if got := coord.NormalizeAnswer(" E4 "); got != "e4" {
+		t.Errorf("coordinate NormalizeAnswer = %q, want e4", got)
+	}
+}
+
+func TestDrillHint(t *testing.T) {
+	coord := Drill{Kind: Coordinate, Square: chess.SquareFromString("c6")}
+	if text, ok := coord.Hint(1); !ok || !strings.Contains(text, "c") {
+		t.Fatalf("coordinate hint 1 = %q, %v", text, ok)
+	}
+
+	pos := chess.StartingPosition()
+	move, err := (chess.UCINotation{}).Decode(pos, "e2e4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	moveDrill := Drill{Kind: Transcribe, FEN: pos.String(), Move: move, SAN: "e4"}
+	if text, ok := moveDrill.Hint(3); !ok || !strings.Contains(text, "e4") {
+		t.Fatalf("move hint 3 = %q, %v", text, ok)
+	}
 }
 
 func TestParseKind(t *testing.T) {

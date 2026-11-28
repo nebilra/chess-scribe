@@ -1,0 +1,309 @@
+package tui
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/patrix/chess-scribe/internal/complete"
+	"github.com/patrix/chess-scribe/internal/drill"
+	"github.com/patrix/chess-scribe/internal/game"
+	"github.com/patrix/chess-scribe/internal/hint"
+	"github.com/patrix/chess-scribe/internal/san"
+)
+
+// DrillAttempt is one graded drill answer, in the same shape the line drill
+// stores.
+type DrillAttempt struct {
+	Ply          int
+	FEN          string
+	Typed        string
+	Normalized   string
+	ResolvedUCI  string
+	CanonicalSAN string
+	Outcome      san.Outcome
+	Class        san.ErrorClass
+	MS           int
+	HintLevel    int
+}
+
+// DrillRecorder persists one graded answer. A nil recorder disables logging.
+type DrillRecorder func(DrillAttempt) error
+
+type drillCorrection struct {
+	raw       string
+	result    san.Result
+	ms        int
+	hintLevel int
+}
+
+// Drill runs the full-screen drill loop. It returns the graded attempts so the
+// caller can print the same summary as line mode.
+func Drill(drills []drill.Drill, input *os.File, output io.Writer, noPixel bool, record DrillRecorder) ([]DrillAttempt, int, error) {
+	if len(drills) == 0 {
+		return nil, 0, errors.New("tui: no drills")
+	}
+	session, err := OpenSession(input, output)
+	if err != nil {
+		return nil, 1, err
+	}
+	defer func() { _ = session.Close() }()
+
+	pixel := !noPixel && pixelCapable()
+	buffer := ""
+	message := ""
+	messageStyle := styleNone
+	hintText := ""
+	hintLevel := 0
+	review := false
+	var pending *drillCorrection
+	var stats drillStats
+	var attempts []DrillAttempt
+	var current drill.Drill
+	var currentGame *game.Game
+	index := 0
+	drillStart := time.Now()
+	done := false
+	quit := false
+	exitCode := 0
+
+	settle := NewSettleTimer(complete.SettleDelay)
+	keyCh := session.Keys()
+
+	finalize := func(raw string, result san.Result, ms, hints int) {
+		outcome := result.Outcome
+		class := result.Class
+		if outcome == san.Rejected && class == "" {
+			class = san.Unknown
+		}
+		resolved, canonical := "", ""
+		if outcome != san.Rejected {
+			resolved = current.UCI
+			canonical = current.SAN
+		}
+		attempt := DrillAttempt{
+			Ply:          index + 1,
+			FEN:          current.FEN,
+			Typed:        raw,
+			Normalized:   current.NormalizeAnswer(raw),
+			ResolvedUCI:  resolved,
+			CanonicalSAN: canonical,
+			Outcome:      outcome,
+			Class:        class,
+			MS:           ms,
+			HintLevel:    hints,
+		}
+		logErr := ""
+		if record != nil {
+			if err := record(attempt); err != nil {
+				logErr = err.Error()
+				exitCode = 1
+			}
+		}
+		attempts = append(attempts, attempt)
+		stats.add(outcome)
+		pending = nil
+		review = true
+		hintText = ""
+		buffer = current.Target()
+		message, messageStyle = drillVerdict(current, result, outcome)
+		if logErr != "" {
+			message += " · log: " + logErr
+		}
+	}
+
+	submit := func(auto bool) {
+		settle.Stop()
+		if pending != nil || review {
+			return
+		}
+		if buffer == "" {
+			return
+		}
+		ms := int(time.Since(drillStart).Milliseconds())
+		if auto {
+			ms -= int(complete.SettleDelay.Milliseconds())
+			if ms < 0 {
+				ms = 0
+			}
+		}
+		raw := buffer
+		result := current.Grade(raw)
+		if result.Outcome == san.Corrected {
+			pending = &drillCorrection{raw: raw, result: result, ms: ms, hintLevel: hintLevel}
+			buffer = ""
+			hintText = ""
+			message = "Did you mean " + current.SAN + "? [y/N]"
+			messageStyle = styleAmber
+			return
+		}
+		finalize(raw, result, ms, hintLevel)
+	}
+
+	handleCorrection := func(r rune) {
+		if pending == nil {
+			return
+		}
+		p := pending
+		pending = nil
+		if r == 'y' || r == 'Y' {
+			finalize(p.raw, p.result, p.ms, p.hintLevel)
+			return
+		}
+		finalize(p.raw, san.Result{
+			Outcome:     san.Rejected,
+			Class:       san.FuzzyTypo,
+			Suggestion:  current.SAN,
+			Explanation: "You declined the correction; the move is " + current.SAN + ".",
+		}, p.ms, p.hintLevel)
+	}
+
+	askHint := func() {
+		if hintLevel >= hint.Levels {
+			hintText = "No more hints."
+			return
+		}
+		hintLevel++
+		if text, ok := current.Hint(hintLevel); ok {
+			hintText = text
+		}
+	}
+
+	updateSettle := func() {
+		settle.Stop()
+		message = ""
+		messageStyle = styleNone
+		if drillReady(current, currentGame, buffer) {
+			settle.Reset()
+		}
+	}
+
+	handleKey := func(k Key) {
+		switch k.Code {
+		case KeyCtrlC, KeyCtrlD:
+			quit = true
+			return
+		}
+		if pending != nil {
+			if k.Code == KeyRune {
+				handleCorrection(k.Rune)
+			} else {
+				handleCorrection(0)
+			}
+			return
+		}
+		if review {
+			if k.Code == KeyEnter || (k.Code == KeyRune && k.Rune == ' ') {
+				done = true
+			}
+			return
+		}
+		switch k.Code {
+		case KeyEnter:
+			if buffer == "" {
+				message = "Type an answer."
+				messageStyle = styleAmber
+				return
+			}
+			submit(false)
+			return
+		case KeyBackspace:
+			if len(buffer) > 0 {
+				buffer = buffer[:len(buffer)-1]
+			}
+			updateSettle()
+			return
+		case KeyCtrlU:
+			buffer = ""
+			settle.Stop()
+			message = ""
+			messageStyle = styleNone
+			return
+		case KeyRune:
+		default:
+			return
+		}
+		if k.Rune < 32 || k.Rune > 126 {
+			return
+		}
+		if buffer == "" && k.Rune == '?' {
+			askHint()
+			return
+		}
+		buffer += string(k.Rune)
+		updateSettle()
+	}
+
+	render := func() {
+		width, height := session.Size()
+		_, _ = io.WriteString(output, renderDrillView(drillViewState{
+			width:        width,
+			height:       height,
+			game:         currentGame,
+			drill:        current,
+			index:        index,
+			total:        len(drills),
+			pixel:        pixel,
+			buffer:       buffer,
+			message:      message,
+			messageStyle: messageStyle,
+			hintText:     hintText,
+			review:       review,
+			stats:        stats,
+		}))
+	}
+
+	for index = 0; index < len(drills) && !quit; index++ {
+		current = drills[index]
+		currentGame, err = game.New(current.FEN)
+		if err != nil {
+			return attempts, 1, fmt.Errorf("tui: drill %d: %w", index+1, err)
+		}
+		buffer = ""
+		message = ""
+		messageStyle = styleNone
+		hintText = ""
+		hintLevel = 0
+		pending = nil
+		review = false
+		done = false
+		drillStart = time.Now()
+		settle.Stop()
+
+		for !quit && !done {
+			render()
+			select {
+			case k, ok := <-keyCh:
+				if !ok {
+					quit = true
+					continue
+				}
+				handleKey(k)
+			case <-settle.C():
+				submit(true)
+			case <-session.Resizes():
+			}
+		}
+	}
+
+	settle.Stop()
+	return attempts, exitCode, nil
+}
+
+// drillReady reports whether the answer is complete enough to auto-submit.
+func drillReady(d drill.Drill, g *game.Game, buffer string) bool {
+	text := strings.TrimSpace(buffer)
+	if text == "" {
+		return false
+	}
+	if d.Kind == drill.Coordinate {
+		return len(text) >= 2
+	}
+	if g == nil {
+		return false
+	}
+	return complete.Analyze(g.Position(), buffer).Status == complete.Complete
+}

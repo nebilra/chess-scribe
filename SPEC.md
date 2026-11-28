@@ -315,6 +315,8 @@ below is a *starting point to be tuned by playing*, not a specification.
 | 7–8 | 5–7 | 3–4 | — | |
 | 9–12 | 20 | — | — | `UCI_LimitStrength=true`, `UCI_Elo` 1320–2000 |
 
+The calibrated ladder and its measured results are recorded in `TUNING.md`.
+
 Modern Stockfish floors `UCI_Elo` at ~1320, which is why the bottom half needs node and depth caps
 instead. Tuning is a script: N games at each level against a fixed reference level, win rate reported,
 adjust until monotonic and each level is beatable-but-not-free.

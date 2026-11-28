@@ -10,6 +10,7 @@ import (
 
 	"github.com/corentings/chess/v2"
 
+	"github.com/patrix/chess-scribe/internal/hint"
 	"github.com/patrix/chess-scribe/internal/san"
 )
 
@@ -66,6 +67,34 @@ func (d Drill) Position() (*chess.Position, error) {
 		return nil, err
 	}
 	return &pos, nil
+}
+
+// Target is the answer shown to the player: a move in SAN or a square name.
+func (d Drill) Target() string {
+	if d.Kind == Coordinate {
+		return d.Square.String()
+	}
+	return d.SAN
+}
+
+// NormalizeAnswer applies the same normalization the line drill stores.
+func (d Drill) NormalizeAnswer(raw string) string {
+	if d.Kind == Coordinate {
+		return strings.ToLower(strings.TrimSpace(raw))
+	}
+	return san.Normalize(raw)
+}
+
+// Hint returns the progressive hint for this drill at the given level.
+func (d Drill) Hint(level int) (string, bool) {
+	if d.Kind == Coordinate {
+		return hint.Square(d.Square, level)
+	}
+	pos, err := d.Position()
+	if err != nil {
+		return "", false
+	}
+	return hint.Move(pos, d.Move, d.SAN, level)
 }
 
 func (d Drill) Grade(typed string) san.Result {

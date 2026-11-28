@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -72,20 +73,18 @@ func TestPrintProgressEmpty(t *testing.T) {
 	}
 }
 
-func TestMovement(t *testing.T) {
-	tests := []struct {
-		cur, prev float64
-		unit      string
-		decimals  int
-		want      string
-	}{
-		{10, 5, " pts", 0, "↑ 5 pts"},
-		{5, 10, "", 1, "↓ 5.0"},
-		{5, 5, "", 1, "→"},
-	}
-	for _, tc := range tests {
-		if got := movement(tc.cur, tc.prev, tc.unit, tc.decimals); got != tc.want {
-			t.Errorf("movement(%v, %v, %q, %d) = %q, want %q", tc.cur, tc.prev, tc.unit, tc.decimals, got, tc.want)
+func TestRunProgressUsesTextOutputWithoutTerminal(t *testing.T) {
+	for _, args := range [][]string{
+		{"--db", filepath.Join(t.TempDir(), "scribe.db")},
+		{"--db", filepath.Join(t.TempDir(), "scribe.db"), "--line"},
+	} {
+		var stdout, stderr bytes.Buffer
+		code := runProgress(args, strings.NewReader(""), &stdout, &stderr)
+		if code != 0 {
+			t.Fatalf("exit code = %d, want 0 (stderr %q)", code, stderr.String())
+		}
+		if !strings.Contains(stdout.String(), "Notation — last 30 days") {
+			t.Fatalf("text report missing from output:\n%s", stdout.String())
 		}
 	}
 }

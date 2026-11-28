@@ -105,6 +105,107 @@ func TestApplyCorrected(t *testing.T) {
 	}
 }
 
+func TestTakeBackRemovesPlayerMoveAndReply(t *testing.T) {
+	g := NewStandard()
+	for _, input := range []string{"e4", "e5"} {
+		if err := g.Apply(g.Resolve(input)); err != nil {
+			t.Fatalf("apply %s: %v", input, err)
+		}
+	}
+	wantFEN := g.FEN()
+	for _, input := range []string{"Nf3", "Nc6"} {
+		if err := g.Apply(g.Resolve(input)); err != nil {
+			t.Fatalf("apply %s: %v", input, err)
+		}
+	}
+
+	removed, err := g.TakeBack(chess.White)
+	if err != nil {
+		t.Fatalf("TakeBack: %v", err)
+	}
+	if removed != 2 {
+		t.Fatalf("removed = %d, want 2", removed)
+	}
+	if got := g.FEN(); got != wantFEN {
+		t.Fatalf("FEN = %q, want %q", got, wantFEN)
+	}
+	if g.Turn() != chess.White {
+		t.Fatalf("turn = %v, want white", g.Turn())
+	}
+	history := g.History()
+	if len(history) != 2 || history[0].SAN != "e4" || history[1].SAN != "e5" {
+		t.Fatalf("history = %+v, want e4 e5", history)
+	}
+
+	if err := g.Apply(g.Resolve("Nf3")); err != nil {
+		t.Fatalf("apply after takeback: %v", err)
+	}
+	if got := g.History()[2].SAN; got != "Nf3" {
+		t.Fatalf("move after takeback = %q, want Nf3", got)
+	}
+}
+
+func TestTakeBackBlackPlayer(t *testing.T) {
+	g := NewStandard()
+	for _, input := range []string{"e4", "e5", "Nf3"} {
+		if err := g.Apply(g.Resolve(input)); err != nil {
+			t.Fatalf("apply %s: %v", input, err)
+		}
+	}
+
+	removed, err := g.TakeBack(chess.Black)
+	if err != nil {
+		t.Fatalf("TakeBack: %v", err)
+	}
+	if removed != 2 {
+		t.Fatalf("removed = %d, want 2", removed)
+	}
+	if g.Turn() != chess.Black {
+		t.Fatalf("turn = %v, want black", g.Turn())
+	}
+	if history := g.History(); len(history) != 1 || history[0].SAN != "e4" {
+		t.Fatalf("history = %+v, want e4", history)
+	}
+}
+
+func TestTakeBackWithoutPlayerMove(t *testing.T) {
+	g := NewStandard()
+	if _, err := g.TakeBack(chess.White); err == nil {
+		t.Fatal("TakeBack accepted an empty game")
+	}
+
+	if err := g.Apply(g.Resolve("e4")); err != nil {
+		t.Fatal(err)
+	}
+	fen := g.FEN()
+	if _, err := g.TakeBack(chess.Black); err == nil {
+		t.Fatal("TakeBack removed the engine's move")
+	}
+	if g.FEN() != fen || len(g.History()) != 1 {
+		t.Fatal("failed TakeBack changed the game")
+	}
+}
+
+func TestTakeBackSinglePly(t *testing.T) {
+	g := NewStandard()
+	if err := g.Apply(g.Resolve("e4")); err != nil {
+		t.Fatal(err)
+	}
+	removed, err := g.TakeBack(chess.White)
+	if err != nil {
+		t.Fatalf("TakeBack: %v", err)
+	}
+	if removed != 1 {
+		t.Fatalf("removed = %d, want 1", removed)
+	}
+	if got := g.FEN(); got != NewStandard().FEN() {
+		t.Fatalf("FEN = %q, want starting position", got)
+	}
+	if len(g.History()) != 0 {
+		t.Fatalf("history = %+v, want empty", g.History())
+	}
+}
+
 func TestStatus(t *testing.T) {
 	g := NewStandard()
 	if g.IsOver() {

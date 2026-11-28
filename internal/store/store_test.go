@@ -232,6 +232,71 @@ func TestRecordNullability(t *testing.T) {
 	}
 }
 
+func TestRecordTakebackDoesNotAffectSummary(t *testing.T) {
+	st, err := Open(filepath.Join(t.TempDir(), "scribe.db"))
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+
+	sessionID := testSession(t, st)
+	record(t, st, sessionID, san.Exact, "", "e2e4", "e4")
+
+	if err := st.RecordTakeback(sessionID, 2); err != nil {
+		t.Fatalf("RecordTakeback: %v", err)
+	}
+
+	summary, err := st.Summary(sessionID)
+	if err != nil {
+		t.Fatalf("Summary after takeback: %v", err)
+	}
+	if summary.Accepted != 1 || summary.Exact != 1 || summary.Errors != 0 || len(summary.Classes) != 0 {
+		t.Fatalf("summary = %+v, want the single accepted move only", summary)
+	}
+
+	var sessionIDRead, ply int
+	var createdAt string
+	if err := st.db.QueryRow(`SELECT session_id, ply, created_at FROM takeback`).Scan(&sessionIDRead, &ply, &createdAt); err != nil {
+		t.Fatalf("query takeback: %v", err)
+	}
+	if sessionIDRead != int(sessionID) || ply != 2 || createdAt == "" {
+		t.Fatalf("takeback row = %d/%d/%q", sessionIDRead, ply, createdAt)
+	}
+}
+
+func TestMigrationAddsTakebackTable(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "old.db")
+	st, err := Open(path)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	sessionID := testSession(t, st)
+	record(t, st, sessionID, san.Exact, "", "e2e4", "e4")
+	if _, err := st.db.Exec(`DROP TABLE takeback`); err != nil {
+		t.Fatalf("drop takeback: %v", err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+
+	reopened, err := Open(path)
+	if err != nil {
+		t.Fatalf("reopen: %v", err)
+	}
+	defer func() { _ = reopened.Close() }()
+
+	summary, err := reopened.Summary(sessionID)
+	if err != nil {
+		t.Fatalf("Summary: %v", err)
+	}
+	if summary.Accepted != 1 || summary.Exact != 1 {
+		t.Fatalf("summary = %+v, want the existing submission", summary)
+	}
+	if err := reopened.RecordTakeback(sessionID, 3); err != nil {
+		t.Fatalf("RecordTakeback after migration: %v", err)
+	}
+}
+
 func TestDefaultPath(t *testing.T) {
 	path, err := DefaultPath()
 	if err != nil {

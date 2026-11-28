@@ -24,7 +24,9 @@ func dispatch(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		case "drill":
 			return runDrill(args[1:], stdin, stdout, stderr)
 		case "progress":
-			return runProgress(args[1:], stdout, stderr)
+			return runProgress(args[1:], stdin, stdout, stderr)
+		case "tune":
+			return runTune(args[1:], stdout, stderr)
 		}
 	}
 	return run(args, stdout, stderr)

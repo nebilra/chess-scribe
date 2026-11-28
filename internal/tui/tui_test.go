@@ -17,7 +17,7 @@ func TestAvailableFalseWithoutTerminal(t *testing.T) {
 }
 
 func TestPlayRequiresGameAndInput(t *testing.T) {
-	if _, err := Play(nil, nil, nil, chess.White, nil, nil); err == nil {
+	if _, err := Play(nil, nil, nil, chess.White, 4, nil, nil, nil, false); err == nil {
 		t.Fatal("Play accepted a nil game and input")
 	}
 }

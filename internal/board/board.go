@@ -1,5 +1,6 @@
-// Package board renders positions and move history as plain text. It has no
-// terminal or UI dependencies.
+// Package board renders positions and move history as plain text and derives
+// presentation data such as captures, material balance, and check state. It
+// has no terminal or UI dependencies.
 package board
 
 import (

@@ -48,6 +48,15 @@ const (
 	)`
 
 	schemaIndex = `CREATE INDEX IF NOT EXISTS submission_session ON submission(session_id, ply)`
+
+	schemaTakeback = `CREATE TABLE IF NOT EXISTS takeback (
+		id         INTEGER PRIMARY KEY,
+		session_id INTEGER NOT NULL REFERENCES session(id),
+		ply        INTEGER NOT NULL,
+		created_at TEXT NOT NULL
+	)`
+
+	schemaTakebackIndex = `CREATE INDEX IF NOT EXISTS takeback_session ON takeback(session_id)`
 )
 
 type Store struct {
@@ -150,7 +159,7 @@ func Open(path string) (*Store, error) {
 }
 
 func migrate(db *sql.DB) error {
-	for _, stmt := range []string{schemaSession, schemaSubmission, schemaIndex} {
+	for _, stmt := range []string{schemaSession, schemaSubmission, schemaIndex, schemaTakeback, schemaTakebackIndex} {
 		if _, err := db.Exec(stmt); err != nil {
 			return fmt.Errorf("store: migrate: %w", err)
 		}
@@ -237,6 +246,17 @@ func (s *Store) Record(sessionID int64, sub Submission) error {
 		sub.HintLevel, now(),
 	); err != nil {
 		return fmt.Errorf("store: record submission: %w", err)
+	}
+	return nil
+}
+
+// RecordTakeback stores a takeback event without touching the submission log.
+func (s *Store) RecordTakeback(sessionID int64, ply int) error {
+	if _, err := s.db.Exec(
+		`INSERT INTO takeback (session_id, ply, created_at) VALUES (?, ?, ?)`,
+		sessionID, ply, now(),
+	); err != nil {
+		return fmt.Errorf("store: record takeback: %w", err)
 	}
 	return nil
 }

@@ -4,10 +4,9 @@ package tui
 
 import (
 	"errors"
-	"fmt"
 	"io"
 	"os"
-	"strings"
+	"strconv"
 	"time"
 
 	"github.com/corentings/chess/v2"
@@ -16,6 +15,7 @@ import (
 	"github.com/patrix/chess-scribe/internal/board"
 	"github.com/patrix/chess-scribe/internal/complete"
 	"github.com/patrix/chess-scribe/internal/game"
+	"github.com/patrix/chess-scribe/internal/hint"
 	"github.com/patrix/chess-scribe/internal/san"
 )
 
@@ -31,6 +31,7 @@ type Attempt struct {
 	Backspaces int
 	MSFirstKey int
 	MSTotal    int
+	HintLevel  int
 }
 
 // Recorder persists one submission. A nil recorder disables logging.
@@ -48,6 +49,7 @@ type pendingCorrection struct {
 	backspaces int
 	msFirstKey int
 	msTotal    int
+	hintLevel  int
 }
 
 func Available(stdin io.Reader, stdout io.Writer) bool {
@@ -62,30 +64,39 @@ func Available(stdin io.Reader, stdout io.Writer) bool {
 	return true
 }
 
-func Play(g *game.Game, input *os.File, output io.Writer, player chess.Color, bestMove EngineFunc, record Recorder) (int, error) {
+func Play(g *game.Game, input *os.File, output io.Writer, player chess.Color, level int, bestMove EngineFunc, record Recorder, recordTakeBack func(int) error, noPixel bool) (int, error) {
 	if g == nil {
 		return 1, errors.New("tui: no game")
 	}
-	if input == nil {
-		return 1, errors.New("tui: no input")
-	}
-	oldState, err := term.MakeRaw(int(input.Fd()))
+	session, err := OpenSession(input, output)
 	if err != nil {
 		return 1, err
 	}
-	defer func() { _ = term.Restore(int(input.Fd()), oldState) }()
-	fmt.Fprint(output, "\x1b[?25l")
-	defer fmt.Fprint(output, "\x1b[?25h")
+	defer func() { _ = session.Close() }()
 
+	pixel := !noPixel && pixelCapable()
 	buffer := ""
-	status := ""
-	engineStatus := ""
-	boardDirty := true
+	message := ""
+	messageStyle := styleNone
+	engineText := ""
+	hintText := ""
+	var stats tally
+	historyScroll := 0
+	historyAuto := true
+	var pastInputs []string
+	recallIndex := -1
 	var pending *pendingCorrection
 	engineBusy := false
+	hintBusy := false
+	hintLevel := 0
+	var hintMove *chess.Move
+	hintSAN := ""
+	hintPly := -1
 	fatal := false
 	quit := false
 	engineCh := make(chan engineResult, 1)
+	hintCh := make(chan engineResult, 1)
+	engineMu := make(chan struct{}, 1)
 
 	attemptStart := time.Now()
 	var firstKey time.Time
@@ -113,44 +124,54 @@ func Play(g *game.Game, input *os.File, output io.Writer, player chess.Color, be
 		}
 		return ""
 	}
-
-	keyCh := make(chan byte, 32)
-	go readKeys(input, keyCh)
-
-	var timer *time.Timer
-	var timerC <-chan time.Time
-	stopTimer := func() {
-		if timer != nil {
-			timer.Stop()
-			timer = nil
+	setMessage := func(text string, s style) {
+		message = text
+		messageStyle = s
+	}
+	resetHints := func() {
+		hintLevel = 0
+		hintMove = nil
+		hintSAN = ""
+		hintText = ""
+		hintPly = -1
+	}
+	rememberInput := func(input string) {
+		if input == "" {
+			return
 		}
-		timerC = nil
+		if len(pastInputs) == 0 || pastInputs[len(pastInputs)-1] != input {
+			pastInputs = append(pastInputs, input)
+			if len(pastInputs) > 50 {
+				pastInputs = pastInputs[len(pastInputs)-50:]
+			}
+		}
+		recallIndex = -1
 	}
-	resetTimer := func() {
-		stopTimer()
-		timer = time.NewTimer(complete.SettleDelay)
-		timerC = timer.C
-	}
+
+	keyCh := session.Keys()
+	settle := NewSettleTimer(complete.SettleDelay)
 
 	startEngine := func() {
 		if bestMove == nil {
 			fatal = true
-			status = "engine: not configured"
+			setMessage("engine: not configured", styleRed)
 			return
 		}
 		if engineBusy {
 			return
 		}
 		engineBusy = true
-		engineStatus = "engine thinking…"
+		engineText = "engine thinking…"
 		pos := g.Position()
 		go func() {
+			engineMu <- struct{}{}
 			move, err := bestMove(pos)
+			<-engineMu
 			engineCh <- engineResult{move: move, err: err}
 		}()
 	}
 
-	apply := func(res san.Result, typed string, keys, backs, msFirst, msTotal int) {
+	apply := func(res san.Result, typed string, keys, backs, msFirst, msTotal, hints int) {
 		logErr := logAttempt(Attempt{
 			Typed:      typed,
 			Result:     res,
@@ -158,41 +179,47 @@ func Play(g *game.Game, input *os.File, output io.Writer, player chess.Color, be
 			Backspaces: backs,
 			MSFirstKey: msFirst,
 			MSTotal:    msTotal,
+			HintLevel:  hints,
 		})
 		resetAttempt()
 		if err := g.Apply(res); err != nil {
-			status = "apply: " + err.Error()
+			setMessage("apply: "+err.Error(), styleRed)
 			if logErr != "" {
-				status += " · log: " + logErr
+				message += " · log: " + logErr
 			}
 			return
 		}
+		stats.add(res, false)
 		buffer = ""
-		status = verdict(res)
+		engineText = ""
+		resetHints()
+		setMessage(verdict(res), verdictStyle(res))
 		if logErr != "" {
-			status += " · log: " + logErr
+			message += " · log: " + logErr
 		}
-		boardDirty = true
+		historyAuto = true
 		if !g.IsOver() && g.Turn() != player {
 			startEngine()
 		}
 	}
 
 	submit := func() {
-		stopTimer()
+		settle.Stop()
 		if pending != nil || engineBusy || g.Turn() != player || g.IsOver() {
 			return
 		}
 		if buffer == "" {
 			return
 		}
+		rememberInput(buffer)
+
 		state := complete.Analyze(g.Position(), buffer)
 		switch state.Status {
 		case complete.Incomplete:
-			status = "Move is incomplete."
+			setMessage("Move is incomplete.", styleAmber)
 			return
 		case complete.Invalid:
-			status = "Not a move."
+			setMessage("Not a move.", styleAmber)
 			return
 		}
 		res := state.Result
@@ -206,12 +233,14 @@ func Play(g *game.Game, input *os.File, output io.Writer, player chess.Color, be
 				Backspaces: backs,
 				MSFirstKey: msFirst,
 				MSTotal:    msTotal,
+				HintLevel:  hintLevel,
 			})
 			resetAttempt()
+			stats.add(res, false)
 			buffer = ""
-			status = "✗ " + res.Explanation
+			setMessage("✗ "+res.Explanation, styleRed)
 			if logErr != "" {
-				status += " · log: " + logErr
+				message += " · log: " + logErr
 			}
 		case san.Corrected:
 			pending = &pendingCorrection{
@@ -221,24 +250,25 @@ func Play(g *game.Game, input *os.File, output io.Writer, player chess.Color, be
 				backspaces: backs,
 				msFirstKey: msFirst,
 				msTotal:    msTotal,
+				hintLevel:  hintLevel,
 			}
 			buffer = ""
-			status = "Did you mean " + res.Suggestion + "? [y/N]"
+			setMessage("Did you mean "+res.Suggestion+"? [y/N]", styleAmber)
 		default:
-			apply(res, buffer, keys, backs, msFirst, msTotal)
+			apply(res, buffer, keys, backs, msFirst, msTotal, hintLevel)
 		}
 	}
 
 	reanalyze := func() {
-		stopTimer()
+		settle.Stop()
 		if buffer == "" {
 			return
 		}
 		switch complete.Analyze(g.Position(), buffer).Status {
 		case complete.Complete:
-			resetTimer()
+			settle.Reset()
 		case complete.Invalid:
-			status = "Not a move."
+			setMessage("Not a move.", styleAmber)
 		}
 	}
 
@@ -249,7 +279,7 @@ func Play(g *game.Game, input *os.File, output io.Writer, player chess.Color, be
 		p := pending
 		pending = nil
 		if b == 'y' || b == 'Y' {
-			apply(p.res, p.typed, p.keystrokes, p.backspaces, p.msFirstKey, p.msTotal)
+			apply(p.res, p.typed, p.keystrokes, p.backspaces, p.msFirstKey, p.msTotal, p.hintLevel)
 			return
 		}
 		logErr := logAttempt(Attempt{
@@ -260,127 +290,237 @@ func Play(g *game.Game, input *os.File, output io.Writer, player chess.Color, be
 			Backspaces: p.backspaces,
 			MSFirstKey: p.msFirstKey,
 			MSTotal:    p.msTotal,
+			HintLevel:  p.hintLevel,
 		})
 		resetAttempt()
-		status = "Not played."
+		stats.add(p.res, true)
+		setMessage("Not played.", styleDim)
 		if logErr != "" {
-			status += " · log: " + logErr
+			message += " · log: " + logErr
 		}
 	}
 
-	escState := 0
-	handleKey := func(b byte) {
-		if b == 3 || b == 4 {
+	askHint := func() {
+		if hintBusy {
+			return
+		}
+		if hintLevel >= hint.Levels {
+			hintText = "No more hints."
+			return
+		}
+		if hintMove == nil {
+			if bestMove == nil {
+				hintText = "hint: engine not configured"
+				return
+			}
+			hintBusy = true
+			hintPly = g.Position().Ply()
+			hintText = "Thinking…"
+			pos := g.Position()
+			go func() {
+				engineMu <- struct{}{}
+				move, err := bestMove(pos)
+				<-engineMu
+				hintCh <- engineResult{move: move, err: err}
+			}()
+			return
+		}
+		hintLevel++
+		if text, ok := hint.Move(g.Position(), hintMove, hintSAN, hintLevel); ok {
+			hintText = text
+		}
+	}
+
+	takeBack := func() {
+		if pending != nil || engineBusy || g.Turn() != player || g.IsOver() {
+			return
+		}
+		ply := g.Position().Ply()
+		removed, err := g.TakeBack(player)
+		if err != nil {
+			setMessage("Nothing to take back.", styleDim)
+			return
+		}
+		var logErr string
+		if recordTakeBack != nil {
+			if err := recordTakeBack(ply); err != nil {
+				logErr = err.Error()
+			}
+		}
+		buffer = ""
+		engineText = ""
+		resetHints()
+		resetAttempt()
+		historyAuto = true
+		if removed == 1 {
+			setMessage("Takeback — 1 ply.", styleCyan)
+		} else {
+			setMessage("Takeback — "+strconv.Itoa(removed)+" plies.", styleCyan)
+		}
+		if logErr != "" {
+			message += " · log: " + logErr
+		}
+	}
+
+	recall := func() {
+		if len(pastInputs) == 0 {
+			return
+		}
+		if recallIndex < 0 {
+			recallIndex = len(pastInputs) - 1
+		} else if recallIndex > 0 {
+			recallIndex--
+		}
+		buffer = pastInputs[recallIndex]
+		setMessage("", styleNone)
+		reanalyze()
+	}
+
+	scrollHistory := func(delta int) {
+		w, h := session.Size()
+		l := computeLayout(w, h)
+		visible := l.history.h - 3
+		if visible < 1 {
+			visible = 1
+		}
+		rows := (len(g.History()) + 1) / 2
+		offset, maxScroll := historyWindow(rows, visible, historyScroll, historyAuto)
+		offset += delta
+		if offset < 0 {
+			offset = 0
+		}
+		if offset > maxScroll {
+			offset = maxScroll
+		}
+		historyScroll = offset
+		historyAuto = offset >= maxScroll
+	}
+
+	handleKey := func(k Key) {
+		switch k.Code {
+		case KeyCtrlC, KeyCtrlD:
 			quit = true
 			return
 		}
-		if b == 27 {
-			escState = 1
-			return
-		}
-		if escState == 1 {
-			if b == '[' || b == 'O' {
-				escState = 2
-			} else {
-				escState = 0
-			}
-			return
-		}
-		if escState == 2 {
-			if b >= 0x40 && b <= 0x7e {
-				escState = 0
-			}
-			return
-		}
 		if pending != nil {
-			handlePending(b)
+			if k.Code == KeyRune {
+				handlePending(byte(k.Rune))
+			} else {
+				handlePending(0)
+			}
 			return
 		}
-		if engineBusy || g.Turn() != player || g.IsOver() {
+		switch k.Code {
+		case KeyPageUp:
+			scrollHistory(-historyPage(session))
 			return
-		}
-		switch {
-		case b == 13 || b == 10:
+		case KeyPageDown:
+			scrollHistory(historyPage(session))
+			return
+		case KeyUp:
+			if buffer == "" && !engineBusy && g.Turn() == player && !g.IsOver() {
+				recall()
+			}
+			return
+		case KeyEnter:
 			submit()
-		case b == 127 || b == 8:
+			return
+		case KeyBackspace:
+			if g.Turn() != player || engineBusy || g.IsOver() {
+				return
+			}
 			if len(buffer) > 0 {
 				buffer = buffer[:len(buffer)-1]
 				backspaces++
 			}
-			status = ""
+			recallIndex = -1
+			setMessage("", styleNone)
 			reanalyze()
-		case b == 21:
+			return
+		case KeyCtrlU:
+			if g.Turn() != player || engineBusy || g.IsOver() {
+				return
+			}
 			backspaces += len(buffer)
 			buffer = ""
-			stopTimer()
-			status = ""
-		case b >= 32 && b <= 126:
-			if firstKey.IsZero() {
-				firstKey = time.Now()
-			}
-			keystrokes++
-			buffer += string(b)
-			status = ""
-			reanalyze()
+			recallIndex = -1
+			settle.Stop()
+			setMessage("", styleNone)
+			return
+		case KeyRune:
+		default:
+			return
 		}
+
+		if engineBusy || g.Turn() != player || g.IsOver() {
+			return
+		}
+		if buffer == "" && k.Rune == '?' {
+			askHint()
+			return
+		}
+		if buffer == "" && k.Rune == 'u' {
+			takeBack()
+			return
+		}
+		if k.Rune < 32 || k.Rune > 126 {
+			return
+		}
+		if firstKey.IsZero() {
+			firstKey = time.Now()
+		}
+		keystrokes++
+		buffer += string(k.Rune)
+		recallIndex = -1
+		setMessage("", styleNone)
+		reanalyze()
 	}
 
-	renderDynamic := func() {
-		var b strings.Builder
-		b.WriteString("\x1b[u\x1b[J")
-		fmt.Fprintf(&b, "You: %s▌\r\n", buffer)
-		if status != "" {
-			b.WriteString(crlf(status))
-			b.WriteString("\r\n")
-		}
-		if engineStatus != "" {
-			b.WriteString(crlf(engineStatus))
-			b.WriteString("\r\n")
-		}
-		b.WriteString("Auto-submits after a pause · Enter submits now · Backspace edits · Ctrl-C quits\r\n")
-		_, _ = io.WriteString(output, b.String())
-	}
-
-	renderFull := func() {
-		var b strings.Builder
-		b.WriteString("\x1b[2J\x1b[H")
-		b.WriteString(crlf(board.ASCII(g.Position())))
-		fmt.Fprintf(&b, "%s to move · move %d\r\n", g.Turn().Name(), (g.Position().Ply()+1)/2)
-		if history := g.History(); len(history) > 0 {
-			b.WriteString(crlf(board.History(history)))
-			b.WriteString("\r\n")
-		}
-		b.WriteString("\r\n\x1b[s")
-		_, _ = io.WriteString(output, b.String())
-		renderDynamic()
+	render := func() {
+		w, h := session.Size()
+		_, _ = io.WriteString(output, renderView(viewState{
+			width:         w,
+			height:        h,
+			game:          g,
+			level:         level,
+			pixel:         pixel,
+			buffer:        buffer,
+			message:       message,
+			messageStyle:  messageStyle,
+			hintText:      hintText,
+			engineText:    engineText,
+			stats:         stats,
+			historyScroll: historyScroll,
+			historyAuto:   historyAuto,
+		}))
 	}
 
 	renderFinal := func() {
-		var b strings.Builder
-		b.WriteString("\x1b[2J\x1b[H")
-		b.WriteString(crlf(board.ASCII(g.Position())))
+		var b []byte
+		b = append(b, clearScreenSeq...)
+		b = append(b, crlf(board.ASCII(g.Position()))...)
 		switch g.Status() {
 		case chess.Checkmate:
 			winner := "Black"
 			if g.Turn() == chess.Black {
 				winner = "White"
 			}
-			fmt.Fprintf(&b, "Checkmate — %s wins.\r\n", winner)
+			b = append(b, []byte("Checkmate — "+winner+" wins.\r\n")...)
 		case chess.Stalemate:
-			b.WriteString("Stalemate — draw.\r\n")
+			b = append(b, []byte("Stalemate — draw.\r\n")...)
 		default:
-			b.WriteString("Draw.\r\n")
+			b = append(b, []byte("Draw.\r\n")...)
 		}
 		if history := g.History(); len(history) > 0 {
-			b.WriteString("\r\n")
-			b.WriteString(crlf(board.History(history)))
-			b.WriteString("\r\n")
+			b = append(b, []byte("\r\n")...)
+			b = append(b, crlf(board.History(history))...)
+			b = append(b, []byte("\r\n")...)
 		}
-		_, _ = io.WriteString(output, b.String())
+		_, _ = output.Write(b)
 	}
 
 	renderError := func() {
-		fmt.Fprintf(output, "\x1b[2J\x1b[H%s\r\n%s\r\n", crlf(board.ASCII(g.Position())), crlf(status))
+		_, _ = io.WriteString(output, clearScreenSeq+crlf(board.ASCII(g.Position()))+"\r\n"+crlf(message)+"\r\n")
 	}
 
 	if g.Turn() != player {
@@ -388,59 +528,70 @@ func Play(g *game.Game, input *os.File, output io.Writer, player chess.Color, be
 	} else {
 		resetAttempt()
 	}
-	renderFull()
-	boardDirty = false
+	render()
 
 	for !quit && !fatal && !g.IsOver() {
 		select {
-		case b, ok := <-keyCh:
+		case k, ok := <-keyCh:
 			if !ok {
 				quit = true
 				continue
 			}
-			handleKey(b)
-		case <-timerC:
-			timer = nil
-			timerC = nil
+			handleKey(k)
+		case <-settle.C():
 			submit()
 		case r := <-engineCh:
 			engineBusy = false
 			if r.err != nil {
 				fatal = true
-				status = "engine: " + r.err.Error()
-				engineStatus = ""
+				setMessage("engine: "+r.err.Error(), styleRed)
+				engineText = ""
 				continue
 			}
 			if r.move == nil {
 				fatal = true
-				status = "engine: no move"
-				engineStatus = ""
+				setMessage("engine: no move", styleRed)
+				engineText = ""
 				continue
 			}
 			res, err := g.ApplyMove(r.move)
 			if err != nil {
 				fatal = true
-				status = "engine: " + err.Error()
-				engineStatus = ""
+				setMessage("engine: "+err.Error(), styleRed)
+				engineText = ""
 				continue
 			}
 			buffer = ""
-			engineStatus = "engine: " + res.CanonicalSAN
-			boardDirty = true
+			engineText = "engine: " + res.CanonicalSAN
+			resetHints()
+			historyAuto = true
 			resetAttempt()
+		case r := <-hintCh:
+			hintBusy = false
+			switch {
+			case r.err != nil:
+				hintText = "hint: " + r.err.Error()
+			case r.move == nil || hintPly != g.Position().Ply():
+				hintText = ""
+			default:
+				hintMove = r.move
+				hintSAN = (chess.AlgebraicNotation{}).Encode(g.Position(), r.move)
+				hintLevel = 1
+				hintText = ""
+				if text, ok := hint.Move(g.Position(), hintMove, hintSAN, hintLevel); ok {
+					hintText = text
+				}
+			}
+		case <-session.Resizes():
 		}
 		if !quit && !fatal && !g.IsOver() {
-			if boardDirty {
-				renderFull()
-				boardDirty = false
-			} else {
-				renderDynamic()
-			}
+			render()
 		}
 	}
 
-	stopTimer()
+	settle.Stop()
 	if fatal {
+		_ = session.Close()
 		renderError()
 		return 1, nil
 	}
@@ -456,31 +607,25 @@ func Play(g *game.Game, input *os.File, output io.Writer, player chess.Color, be
 				Backspaces: p.backspaces,
 				MSFirstKey: p.msFirstKey,
 				MSTotal:    p.msTotal,
+				HintLevel:  p.hintLevel,
 			})
 			resetAttempt()
 		}
 		return 0, nil
 	}
+	_ = session.Close()
 	renderFinal()
 	return 0, nil
 }
 
-func readKeys(input *os.File, ch chan<- byte) {
-	defer close(ch)
-	buf := make([]byte, 1)
-	for {
-		n, err := input.Read(buf)
-		if n > 0 {
-			ch <- buf[0]
-		}
-		if err != nil {
-			return
-		}
+func historyPage(session *Session) int {
+	w, h := session.Size()
+	l := computeLayout(w, h)
+	page := l.history.h - 3
+	if page < 1 {
+		return 1
 	}
-}
-
-func crlf(s string) string {
-	return strings.ReplaceAll(s, "\n", "\r\n")
+	return page
 }
 
 func verdict(res san.Result) string {

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"math/rand"
+	"os"
 	"sort"
 	"strings"
 	"time"
@@ -14,8 +15,10 @@ import (
 
 	"github.com/patrix/chess-scribe/internal/board"
 	"github.com/patrix/chess-scribe/internal/drill"
+	"github.com/patrix/chess-scribe/internal/hint"
 	"github.com/patrix/chess-scribe/internal/san"
 	"github.com/patrix/chess-scribe/internal/store"
+	"github.com/patrix/chess-scribe/internal/tui"
 )
 
 type attempt struct {
@@ -31,11 +34,13 @@ func runDrill(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	typeFlag := flags.String("type", "transcribe", "transcribe, ambiguity, coordinate, or error-replay")
 	countFlag := flags.Int("count", 10, "number of drills")
 	seedFlag := flags.Int64("seed", 0, "random seed (0 = time)")
+	lineFlag := flags.Bool("line", false, "force the line-based loop")
+	noPixel := flags.Bool("no-pixel", false, "use the text board instead of pixel sprites")
 	if err := flags.Parse(args); err != nil {
 		return 2
 	}
 	if flags.NArg() != 0 {
-		fmt.Fprintln(stderr, `usage: scribe drill [--db PATH] [--type KIND] [--count N] [--seed N]`)
+		fmt.Fprintln(stderr, `usage: scribe drill [--db PATH] [--type KIND] [--count N] [--seed N] [--line] [--no-pixel]`)
 		return 2
 	}
 	kind, ok := drill.ParseKind(*typeFlag)
@@ -108,7 +113,47 @@ func runDrill(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return 1
 	}
 
-	scanner := bufio.NewScanner(stdin)
+	var attempts []attempt
+	exitCode := 0
+	if !*lineFlag && tui.Available(stdin, stdout) {
+		in, _ := stdin.(*os.File)
+		recorded, code, err := tui.Drill(drills, in, stdout, *noPixel, func(a tui.DrillAttempt) error {
+			return st.Record(sessionID, store.Submission{
+				Ply:          a.Ply,
+				FENBefore:    a.FEN,
+				Typed:        a.Typed,
+				Normalized:   a.Normalized,
+				ResolvedUCI:  a.ResolvedUCI,
+				CanonicalSAN: a.CanonicalSAN,
+				Outcome:      a.Outcome,
+				ErrorClass:   a.Class,
+				MSTotal:      a.MS,
+				HintLevel:    a.HintLevel,
+			})
+		})
+		if err != nil {
+			fmt.Fprintf(stderr, "tui: %v\n", err)
+			exitCode = 1
+		}
+		for _, a := range recorded {
+			attempts = append(attempts, attempt{outcome: a.Outcome, class: a.Class, ms: a.MS})
+		}
+		if code != 0 {
+			exitCode = code
+		}
+	} else {
+		attempts, exitCode = runDrillLine(drills, sessionID, st, bufio.NewScanner(stdin), stdout, stderr)
+	}
+
+	if err := st.EndSession(sessionID, ""); err != nil {
+		fmt.Fprintf(stderr, "session: %v\n", err)
+		exitCode = 1
+	}
+	printDrillSummary(stdout, attempts)
+	return exitCode
+}
+
+func runDrillLine(drills []drill.Drill, sessionID int64, st *store.Store, scanner *bufio.Scanner, stdout, stderr io.Writer) ([]attempt, int) {
 	attempts := make([]attempt, 0, len(drills))
 	exitCode := 0
 	for index, d := range drills {
@@ -120,6 +165,7 @@ func runDrill(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 
 		var raw string
 		var ms int
+		hintLevel := 0
 		quit := false
 		for {
 			fmt.Fprint(stdout, "> ")
@@ -137,8 +183,18 @@ func runDrill(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			case "q", "quit":
 				quit = true
 				break
-			case "?", "help":
-				fmt.Fprintln(stdout, "Type the move or square. q quits, ? shows this help.")
+			case "?":
+				if hintLevel >= hint.Levels {
+					fmt.Fprintln(stdout, "No more hints.")
+					continue
+				}
+				hintLevel++
+				if text, ok := d.Hint(hintLevel); ok {
+					fmt.Fprintln(stdout, text)
+				}
+				continue
+			case "help":
+				fmt.Fprintln(stdout, "Type the move or square. q quits, ? hints, help shows this.")
 				continue
 			}
 			ms = int(time.Since(start).Milliseconds())
@@ -183,12 +239,13 @@ func runDrill(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			Ply:          index + 1,
 			FENBefore:    d.FEN,
 			Typed:        raw,
-			Normalized:   normalizedAnswer(d, raw),
+			Normalized:   d.NormalizeAnswer(raw),
 			ResolvedUCI:  resolved,
 			CanonicalSAN: canonical,
 			Outcome:      outcome,
 			ErrorClass:   class,
 			MSTotal:      ms,
+			HintLevel:    hintLevel,
 		}); err != nil {
 			fmt.Fprintf(stderr, "log: %v\n", err)
 			exitCode = 1
@@ -196,13 +253,7 @@ func runDrill(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		attempts = append(attempts, attempt{outcome: outcome, class: class, ms: ms})
 		printDrillVerdict(stdout, d, result, outcome)
 	}
-
-	if err := st.EndSession(sessionID, ""); err != nil {
-		fmt.Fprintf(stderr, "session: %v\n", err)
-		exitCode = 1
-	}
-	printDrillSummary(stdout, attempts)
-	return exitCode
+	return attempts, exitCode
 }
 
 func printDrill(w io.Writer, d drill.Drill, index, total int) error {
@@ -224,28 +275,14 @@ func printDrill(w io.Writer, d drill.Drill, index, total int) error {
 func printDrillVerdict(w io.Writer, d drill.Drill, result san.Result, outcome san.Outcome) {
 	switch outcome {
 	case san.Exact:
-		fmt.Fprintf(w, "✓ %s\n", targetLabel(d))
+		fmt.Fprintf(w, "✓ %s\n", d.Target())
 	case san.Inexact:
-		fmt.Fprintf(w, "✓ %s — %s\n", targetLabel(d), result.Explanation)
+		fmt.Fprintf(w, "✓ %s — %s\n", d.Target(), result.Explanation)
 	case san.Corrected:
-		fmt.Fprintf(w, "✓ %s (corrected)\n", targetLabel(d))
+		fmt.Fprintf(w, "✓ %s (corrected)\n", d.Target())
 	default:
 		fmt.Fprintf(w, "✗ %s\n", result.Explanation)
 	}
-}
-
-func targetLabel(d drill.Drill) string {
-	if d.Kind == drill.Coordinate {
-		return d.Square.String()
-	}
-	return d.SAN
-}
-
-func normalizedAnswer(d drill.Drill, raw string) string {
-	if d.Kind == drill.Coordinate {
-		return strings.ToLower(strings.TrimSpace(raw))
-	}
-	return san.Normalize(raw)
 }
 
 func printDrillSummary(w io.Writer, attempts []attempt) {

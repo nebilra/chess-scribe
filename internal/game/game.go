@@ -19,8 +19,9 @@ type Move struct {
 }
 
 type Game struct {
-	pos     *chess.Position
-	history []Move
+	pos      *chess.Position
+	startFEN string
+	history  []Move
 }
 
 func New(fen string) (*Game, error) {
@@ -28,11 +29,12 @@ func New(fen string) (*Game, error) {
 	if err := pos.UnmarshalText([]byte(fen)); err != nil {
 		return nil, err
 	}
-	return &Game{pos: &pos}, nil
+	return &Game{pos: &pos, startFEN: pos.String()}, nil
 }
 
 func NewStandard() *Game {
-	return &Game{pos: chess.StartingPosition()}
+	pos := chess.StartingPosition()
+	return &Game{pos: pos, startFEN: pos.String()}
 }
 
 func (g *Game) Position() *chess.Position {
@@ -41,6 +43,10 @@ func (g *Game) Position() *chess.Position {
 
 func (g *Game) FEN() string {
 	return g.pos.String()
+}
+
+func (g *Game) StartFEN() string {
+	return g.startFEN
 }
 
 func (g *Game) Turn() chess.Color {
@@ -99,4 +105,36 @@ func (g *Game) ApplyUCI(uci string) (san.Result, error) {
 
 func (g *Game) ApplyMove(m *chess.Move) (san.Result, error) {
 	return g.ApplyUCI((chess.UCINotation{}).Encode(g.pos, m))
+}
+
+// TakeBack removes the player's last move and everything after it, returning
+// the number of plies removed. The position is rebuilt from the start FEN so
+// history and board state stay consistent.
+func (g *Game) TakeBack(player chess.Color) (int, error) {
+	last := -1
+	for i := len(g.history) - 1; i >= 0; i-- {
+		if g.history[i].Color == player {
+			last = i
+			break
+		}
+	}
+	if last < 0 {
+		return 0, errors.New("game: no player move to take back")
+	}
+
+	remaining := g.history[:last]
+	fresh, err := New(g.startFEN)
+	if err != nil {
+		return 0, err
+	}
+	for _, move := range remaining {
+		if _, err := fresh.ApplyUCI(move.UCI); err != nil {
+			return 0, err
+		}
+	}
+
+	removed := len(g.history) - last
+	g.pos = fresh.pos
+	g.history = fresh.history
+	return removed, nil
 }

@@ -14,6 +14,7 @@ import (
 	"github.com/patrix/chess-scribe/internal/board"
 	"github.com/patrix/chess-scribe/internal/engine"
 	"github.com/patrix/chess-scribe/internal/game"
+	"github.com/patrix/chess-scribe/internal/hint"
 	"github.com/patrix/chess-scribe/internal/san"
 	"github.com/patrix/chess-scribe/internal/store"
 	"github.com/patrix/chess-scribe/internal/tui"
@@ -23,15 +24,22 @@ func runPlay(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("scribe play", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	enginePath := flags.String("engine", engine.DefaultPath, "path to a UCI engine")
+	levelFlag := flags.Int("level", engine.DefaultLevel, "engine level 1-12")
 	colorFlag := flags.String("color", "white", "player colour: white or black")
 	fenFlag := flags.String("fen", "", "starting FEN (default: standard)")
 	dbFlag := flags.String("db", "", "SQLite database path")
+	pgnFlag := flags.String("pgn", "", "write the game as PGN to this path")
 	lineMode := flags.Bool("line", false, "force the line-based loop")
+	noPixel := flags.Bool("no-pixel", false, "use the text board instead of pixel sprites")
 	if err := flags.Parse(args); err != nil {
 		return 2
 	}
 	if flags.NArg() != 0 {
-		fmt.Fprintln(stderr, `usage: scribe play [--engine PATH] [--color white|black] [--fen FEN] [--db PATH] [--line]`)
+		fmt.Fprintln(stderr, `usage: scribe play [--engine PATH] [--level 1-12] [--color white|black] [--fen FEN] [--db PATH] [--pgn PATH] [--line] [--no-pixel]`)
+		return 2
+	}
+	if _, ok := engine.ProfileForLevel(*levelFlag); !ok {
+		fmt.Fprintf(stderr, "invalid level %d: use 1 through 12\n", *levelFlag)
 		return 2
 	}
 	playerColor, ok := parseColor(*colorFlag)
@@ -50,7 +58,7 @@ func runPlay(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		}
 	}
 
-	eng, err := engine.New(*enginePath)
+	eng, err := engine.New(*enginePath, *levelFlag)
 	if err != nil {
 		fmt.Fprintf(stderr, "engine: %v\n", err)
 		return 1
@@ -75,7 +83,7 @@ func runPlay(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	sessionID, err := st.StartSession(store.Session{
 		Mode:        "play",
 		PlayerColor: strings.ToLower(colorName(playerColor)),
-		Level:       engine.Skill,
+		Level:       *levelFlag,
 		StartFEN:    g.FEN(),
 	})
 	if err != nil {
@@ -108,7 +116,7 @@ func runPlay(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			Backspaces:   a.Backspaces,
 			MSFirstKey:   a.MSFirstKey,
 			MSTotal:      a.MSTotal,
-			HintLevel:    0,
+			HintLevel:    a.HintLevel,
 		})
 		if err != nil {
 			recordErr = err
@@ -116,10 +124,14 @@ func runPlay(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return err
 	}
 
+	recordTakeBack := func(ply int) error {
+		return st.RecordTakeback(sessionID, ply)
+	}
+
 	exitCode := 0
 	if !*lineMode && tui.Available(stdin, stdout) {
 		in, _ := stdin.(*os.File)
-		code, err := tui.Play(g, in, stdout, playerColor, eng.BestMove, record)
+		code, err := tui.Play(g, in, stdout, playerColor, *levelFlag, eng.BestMove, record, recordTakeBack, *noPixel)
 		if err != nil {
 			fmt.Fprintf(stderr, "tui: %v\n", err)
 			exitCode = 1
@@ -127,7 +139,7 @@ func runPlay(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			exitCode = code
 		}
 	} else {
-		exitCode = runLine(g, bufio.NewScanner(stdin), stdout, stderr, playerColor, eng, record)
+		exitCode = runLine(g, bufio.NewScanner(stdin), stdout, stderr, playerColor, *levelFlag, eng, record, recordTakeBack)
 	}
 
 	result := sessionResult(g, playerColor)
@@ -136,6 +148,14 @@ func runPlay(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	if recordErr != nil {
 		fmt.Fprintf(stderr, "log: %v\n", recordErr)
+	}
+	if *pgnFlag != "" {
+		if err := writePGN(*pgnFlag, g, playerColor, *levelFlag, result); err != nil {
+			fmt.Fprintf(stderr, "pgn: %v\n", err)
+			if exitCode == 0 {
+				exitCode = 1
+			}
+		}
 	}
 	summary, err := st.Summary(sessionID)
 	if err != nil {
@@ -146,9 +166,19 @@ func runPlay(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	return exitCode
 }
 
-func runLine(g *game.Game, scanner *bufio.Scanner, stdout, stderr io.Writer, player chess.Color, eng *engine.Engine, record tui.Recorder) int {
+func runLine(g *game.Game, scanner *bufio.Scanner, stdout, stderr io.Writer, player chess.Color, level int, eng *engine.Engine, record tui.Recorder, recordTakeback func(int) error) int {
+	exitCode := 0
+	hintLevel := 0
+	var hintMove *chess.Move
+	hintSAN := ""
+	resetHints := func() {
+		hintLevel = 0
+		hintMove = nil
+		hintSAN = ""
+	}
+
 	for !g.IsOver() {
-		printPosition(stdout, g)
+		printPosition(stdout, g, level)
 
 		if g.Turn() != player {
 			move, err := eng.BestMove(g.Position())
@@ -162,6 +192,7 @@ func runLine(g *game.Game, scanner *bufio.Scanner, stdout, stderr io.Writer, pla
 				return 1
 			}
 			fmt.Fprintf(stdout, "engine: %s\n", result.CanonicalSAN)
+			resetHints()
 			continue
 		}
 
@@ -169,7 +200,7 @@ func runLine(g *game.Game, scanner *bufio.Scanner, stdout, stderr io.Writer, pla
 		attemptStart := time.Now()
 		if !scanner.Scan() {
 			fmt.Fprintln(stdout)
-			return 0
+			return exitCode
 		}
 		rawLine := strings.TrimSuffix(scanner.Text(), "\r")
 		line := strings.TrimSpace(rawLine)
@@ -177,16 +208,55 @@ func runLine(g *game.Game, scanner *bufio.Scanner, stdout, stderr io.Writer, pla
 		case "":
 			continue
 		case "q", "quit":
-			return 0
-		case "?", "help":
-			fmt.Fprintln(stdout, "Type SAN moves. q quits, ? shows this help.")
+			return exitCode
+		case "?":
+			if hintLevel >= hint.Levels {
+				fmt.Fprintln(stdout, "No more hints.")
+				continue
+			}
+			if hintMove == nil {
+				move, err := eng.BestMove(g.Position())
+				if err != nil {
+					fmt.Fprintf(stderr, "hint: %v\n", err)
+					continue
+				}
+				hintMove = move
+				hintSAN = (chess.AlgebraicNotation{}).Encode(g.Position(), move)
+			}
+			hintLevel++
+			if text, ok := hint.Move(g.Position(), hintMove, hintSAN, hintLevel); ok {
+				fmt.Fprintln(stdout, text)
+			}
+			continue
+		case "help":
+			fmt.Fprintln(stdout, "Type SAN moves. u takes back, ? hints, help shows this, q quits.")
+			continue
+		case "u", "takeback":
+			ply := g.Position().Ply()
+			removed, err := g.TakeBack(player)
+			if err != nil {
+				fmt.Fprintln(stdout, "Nothing to take back.")
+				continue
+			}
+			if recordTakeback != nil {
+				if err := recordTakeback(ply); err != nil {
+					fmt.Fprintf(stderr, "takeback: %v\n", err)
+					exitCode = 1
+				}
+			}
+			resetHints()
+			if removed == 1 {
+				fmt.Fprintln(stdout, "Takeback — 1 ply removed.")
+			} else {
+				fmt.Fprintf(stdout, "Takeback — %d plies removed.\n", removed)
+			}
 			continue
 		}
 		msTotal := int(time.Since(attemptStart).Milliseconds())
 
 		result := g.Resolve(line)
 		if result.Outcome == san.Rejected {
-			logLine(record, rawLine, result, false, msTotal)
+			logLine(record, rawLine, result, false, msTotal, hintLevel)
 			fmt.Fprintf(stdout, "✗ %s\n", result.Explanation)
 			continue
 		}
@@ -195,22 +265,23 @@ func runLine(g *game.Game, scanner *bufio.Scanner, stdout, stderr io.Writer, pla
 			fmt.Fprintf(stdout, "Did you mean %s? [y/N] ", result.Suggestion)
 			if !scanner.Scan() {
 				fmt.Fprintln(stdout)
-				logLine(record, rawLine, result, true, msTotal)
-				return 0
+				logLine(record, rawLine, result, true, msTotal, hintLevel)
+				return exitCode
 			}
 			answer := strings.ToLower(strings.TrimSpace(scanner.Text()))
 			if answer != "y" && answer != "yes" {
-				logLine(record, rawLine, result, true, msTotal)
+				logLine(record, rawLine, result, true, msTotal, hintLevel)
 				fmt.Fprintln(stdout, "Not played.")
 				continue
 			}
 		}
 
-		logLine(record, rawLine, result, false, msTotal)
+		logLine(record, rawLine, result, false, msTotal, hintLevel)
 		if err := g.Apply(result); err != nil {
 			fmt.Fprintf(stderr, "apply: %v\n", err)
 			return 1
 		}
+		resetHints()
 		switch result.Outcome {
 		case san.Exact:
 			fmt.Fprintf(stdout, "✓ %s\n", result.CanonicalSAN)
@@ -222,19 +293,32 @@ func runLine(g *game.Game, scanner *bufio.Scanner, stdout, stderr io.Writer, pla
 	}
 
 	printFinal(stdout, g)
-	return 0
+	return exitCode
 }
 
-func logLine(record tui.Recorder, typed string, result san.Result, declined bool, msTotal int) {
+func logLine(record tui.Recorder, typed string, result san.Result, declined bool, msTotal, hintLevel int) {
 	if record == nil {
 		return
 	}
 	_ = record(tui.Attempt{
-		Typed:    typed,
-		Result:   result,
-		Declined: declined,
-		MSTotal:  msTotal,
+		Typed:     typed,
+		Result:    result,
+		Declined:  declined,
+		MSTotal:   msTotal,
+		HintLevel: hintLevel,
 	})
+}
+
+func writePGN(path string, g *game.Game, player chess.Color, level int, result string) error {
+	text, err := g.PGN(game.PGNInfo{
+		PlayerColor: player,
+		Level:       level,
+		Result:      result,
+	})
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, []byte(text), 0o644)
 }
 
 func sessionResult(g *game.Game, player chess.Color) string {
@@ -254,9 +338,9 @@ func sessionResult(g *game.Game, player chess.Color) string {
 	return "draw"
 }
 
-func printPosition(w io.Writer, g *game.Game) {
+func printPosition(w io.Writer, g *game.Game, level int) {
 	fmt.Fprint(w, board.ASCII(g.Position()))
-	fmt.Fprintf(w, "%s to move · move %d\n", colorName(g.Turn()), (g.Position().Ply()+1)/2)
+	fmt.Fprintf(w, "%s to move · move %d · level %d\n", colorName(g.Turn()), (g.Position().Ply()+1)/2, level)
 	if history := g.History(); len(history) > 0 {
 		fmt.Fprintln(w, board.History(history))
 	}

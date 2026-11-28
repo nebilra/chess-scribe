@@ -1,0 +1,185 @@
+package tui
+
+import (
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/patrix/chess-scribe/internal/game"
+	"github.com/patrix/chess-scribe/internal/san"
+)
+
+var ansiPattern = regexp.MustCompile("\x1b\\[[0-9;?]*[A-Za-z]")
+
+func stripANSI(s string) string {
+	return ansiPattern.ReplaceAllString(s, "")
+}
+
+func newTestGame(t *testing.T) *game.Game {
+	t.Helper()
+	g := game.NewStandard()
+	for _, uci := range []string{"e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "g8f6"} {
+		if _, err := g.ApplyUCI(uci); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return g
+}
+
+func TestRenderViewFillsTerminal(t *testing.T) {
+	v := viewState{
+		width:        80,
+		height:       24,
+		game:         newTestGame(t),
+		level:        4,
+		buffer:       "Nbd2",
+		message:      "✓ Nbd2",
+		messageStyle: styleGreen,
+		hintText:     "It starts on b1.",
+		engineText:   "engine: Nf6",
+		stats:        tally{Accepted: 3, Exact: 2, Errors: 1},
+		historyAuto:  true,
+	}
+	out := stripANSI(renderView(v))
+	lines := strings.Split(out, "\r\n")
+	if len(lines) != v.height {
+		t.Fatalf("rendered %d lines, want %d", len(lines), v.height)
+	}
+	for i, line := range lines {
+		if got := len([]rune(line)); got != v.width {
+			t.Errorf("line %d has %d cells, want %d", i, got, v.width)
+		}
+	}
+	for _, want := range []string{
+		"PLAY · level 4 · White to move",
+		"MOVES", "White", "Black", "e4", "Nf6",
+		"INPUT", "Nbd2", "✓ Nbd2", "It starts on b1.",
+		"accepted 3 · exact 2 · errors 1",
+		"? hint", "u takeback", "↑ recall", "PgUp/PgDn history",
+		"Ctrl-C quits", "q is a queen move, not quit",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("screen does not contain %q", want)
+		}
+	}
+}
+
+func TestRenderViewHighlightsCurrentMove(t *testing.T) {
+	v := viewState{
+		width:       80,
+		height:      24,
+		game:        newTestGame(t),
+		level:       4,
+		historyAuto: true,
+	}
+	out := renderView(v)
+	if !strings.Contains(out, styleSeq(styleHighlight)+"Nf6") {
+		t.Fatal("current move is not highlighted")
+	}
+}
+
+func TestRenderViewTooSmall(t *testing.T) {
+	out := stripANSI(renderView(viewState{width: 60, height: 20, game: game.NewStandard()}))
+	if !strings.Contains(out, "Terminal too small") {
+		t.Fatal("small terminal message is missing")
+	}
+	if !strings.Contains(out, "72x22") {
+		t.Fatal("small terminal message does not state the minimum")
+	}
+}
+
+func TestLayoutRatios(t *testing.T) {
+	for _, size := range []struct{ w, h int }{{72, 22}, {80, 24}, {120, 40}} {
+		l := computeLayout(size.w, size.h)
+		boardShare := float64(l.leftW) / float64(size.w)
+		if boardShare < 0.65 || boardShare > 0.72 {
+			t.Errorf("%dx%d board share = %.2f, want roughly 0.70", size.w, size.h, boardShare)
+		}
+		historyShare := float64(l.history.h) / float64(l.contentH)
+		if historyShare < 0.5 || historyShare > 0.6 {
+			t.Errorf("%dx%d history share = %.2f, want 0.50-0.60", size.w, size.h, historyShare)
+		}
+		if l.input.h < 4 {
+			t.Errorf("%dx%d input panel is only %d rows", size.w, size.h, l.input.h)
+		}
+	}
+}
+
+func TestHistoryWindow(t *testing.T) {
+	tests := []struct {
+		name                string
+		total, visible, off int
+		auto                bool
+		wantOffset, wantMax int
+	}{
+		{name: "fits", total: 3, visible: 5, off: 0, wantOffset: 0, wantMax: 0},
+		{name: "auto bottom", total: 10, visible: 4, off: 0, auto: true, wantOffset: 6, wantMax: 6},
+		{name: "clamp low", total: 10, visible: 4, off: -2, wantOffset: 0, wantMax: 6},
+		{name: "clamp high", total: 10, visible: 4, off: 99, wantOffset: 6, wantMax: 6},
+		{name: "manual middle", total: 10, visible: 4, off: 3, wantOffset: 3, wantMax: 6},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			off, max := historyWindow(tc.total, tc.visible, tc.off, tc.auto)
+			if off != tc.wantOffset || max != tc.wantMax {
+				t.Fatalf("historyWindow = (%d, %d), want (%d, %d)", off, max, tc.wantOffset, tc.wantMax)
+			}
+		})
+	}
+}
+
+func TestTally(t *testing.T) {
+	var got tally
+	got.add(san.Result{Outcome: san.Exact}, false)
+	got.add(san.Result{Outcome: san.Inexact}, false)
+	got.add(san.Result{Outcome: san.Corrected}, false)
+	got.add(san.Result{Outcome: san.Rejected}, false)
+	got.add(san.Result{Outcome: san.Corrected}, true)
+
+	if got.Accepted != 3 {
+		t.Errorf("accepted = %d, want 3", got.Accepted)
+	}
+	if got.Exact != 1 {
+		t.Errorf("exact = %d, want 1", got.Exact)
+	}
+	if got.Errors != 4 {
+		t.Errorf("errors = %d, want 4", got.Errors)
+	}
+}
+
+func TestWrapText(t *testing.T) {
+	lines := wrapText("Did you mean Nbd2? [y/N]", 12)
+	want := []string{"Did you mean", "Nbd2? [y/N]"}
+	if len(lines) != len(want) {
+		t.Fatalf("got %d lines, want %d: %q", len(lines), len(want), lines)
+	}
+	for i := range want {
+		if lines[i] != want[i] {
+			t.Errorf("line %d = %q, want %q", i, lines[i], want[i])
+		}
+	}
+
+	long := wrapText("abcdefghijklmnop", 5)
+	for _, line := range long {
+		if len([]rune(line)) > 5 {
+			t.Fatalf("line %q exceeds width", line)
+		}
+	}
+}
+
+func TestVerdictStyles(t *testing.T) {
+	tests := []struct {
+		res  san.Result
+		want style
+	}{
+		{san.Result{Outcome: san.Exact}, styleGreen},
+		{san.Result{Outcome: san.Inexact}, styleAmber},
+		{san.Result{Outcome: san.Corrected}, styleAmber},
+		{san.Result{Outcome: san.Rejected}, styleRed},
+	}
+	for _, tc := range tests {
+		if got := verdictStyle(tc.res); got != tc.want {
+			t.Errorf("verdictStyle(%s) = %d, want %d", tc.res.Outcome, got, tc.want)
+		}
+	}
+}
