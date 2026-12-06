@@ -42,8 +42,12 @@ type engineResult struct {
 	err  error
 }
 
-type pendingCorrection struct {
-	res        san.Result
+type pendingChoice struct {
+	// yes is played for y, no for any other key. When noPlays is false the
+	// choice is a correction and no means the move is not played.
+	yes        san.Result
+	no         san.Result
+	noPlays    bool
 	typed      string
 	keystrokes int
 	backspaces int
@@ -85,7 +89,7 @@ func Play(g *game.Game, input *os.File, output io.Writer, player chess.Color, le
 	historyAuto := true
 	var pastInputs []string
 	recallIndex := -1
-	var pending *pendingCorrection
+	var pending *pendingChoice
 	engineBusy := false
 	hintBusy := false
 	hintLevel := 0
@@ -243,8 +247,8 @@ func Play(g *game.Game, input *os.File, output io.Writer, player chess.Color, le
 				message += " · log: " + logErr
 			}
 		case san.Corrected:
-			pending = &pendingCorrection{
-				res:        res,
+			pending = &pendingChoice{
+				yes:        res,
 				typed:      buffer,
 				keystrokes: keys,
 				backspaces: backs,
@@ -254,6 +258,24 @@ func Play(g *game.Game, input *os.File, output io.Writer, player chess.Color, le
 			}
 			buffer = ""
 			setMessage("Did you mean "+res.Suggestion+"? [y/N]", styleAmber)
+		case san.Ambiguous:
+			if len(res.Alternatives) != 2 {
+				setMessage("✗ "+res.Explanation, styleRed)
+				return
+			}
+			pending = &pendingChoice{
+				yes:        res.Alternatives[0],
+				no:         res.Alternatives[1],
+				noPlays:    true,
+				typed:      buffer,
+				keystrokes: keys,
+				backspaces: backs,
+				msFirstKey: msFirst,
+				msTotal:    msTotal,
+				hintLevel:  hintLevel,
+			}
+			buffer = ""
+			setMessage(res.Explanation, styleAmber)
 		default:
 			apply(res, buffer, keys, backs, msFirst, msTotal, hintLevel)
 		}
@@ -279,12 +301,16 @@ func Play(g *game.Game, input *os.File, output io.Writer, player chess.Color, le
 		p := pending
 		pending = nil
 		if b == 'y' || b == 'Y' {
-			apply(p.res, p.typed, p.keystrokes, p.backspaces, p.msFirstKey, p.msTotal, p.hintLevel)
+			apply(p.yes, p.typed, p.keystrokes, p.backspaces, p.msFirstKey, p.msTotal, p.hintLevel)
+			return
+		}
+		if p.noPlays {
+			apply(p.no, p.typed, p.keystrokes, p.backspaces, p.msFirstKey, p.msTotal, p.hintLevel)
 			return
 		}
 		logErr := logAttempt(Attempt{
 			Typed:      p.typed,
-			Result:     p.res,
+			Result:     p.yes,
 			Declined:   true,
 			Keystrokes: p.keystrokes,
 			Backspaces: p.backspaces,
@@ -293,7 +319,7 @@ func Play(g *game.Game, input *os.File, output io.Writer, player chess.Color, le
 			HintLevel:  p.hintLevel,
 		})
 		resetAttempt()
-		stats.add(p.res, true)
+		stats.add(p.yes, true)
 		setMessage("Not played.", styleDim)
 		if logErr != "" {
 			message += " · log: " + logErr
@@ -601,7 +627,7 @@ func Play(g *game.Game, input *os.File, output io.Writer, player chess.Color, le
 			pending = nil
 			_ = logAttempt(Attempt{
 				Typed:      p.typed,
-				Result:     p.res,
+				Result:     p.yes,
 				Declined:   true,
 				Keystrokes: p.keystrokes,
 				Backspaces: p.backspaces,

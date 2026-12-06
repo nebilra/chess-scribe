@@ -56,7 +56,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	fmt.Fprintf(stdout, "canonical: %s\n", display(result.CanonicalSAN))
 	fmt.Fprintf(stdout, "explanation: %s\n", result.Explanation)
 
-	if result.Outcome == san.Rejected {
+	if result.Outcome == san.Rejected || result.Outcome == san.Ambiguous {
 		return 1
 	}
 	return 0

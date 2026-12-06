@@ -101,6 +101,15 @@ func (c *canvas) pixel(x, y int, fg, bg rgb) {
 	c.cells[y*c.w+x] = cell{r: '▀', fg: fg, bg: bg, colored: true}
 }
 
+// glyph sets one terminal cell to a rune with explicit foreground and
+// background colours. It is used by the block-art piece renderer.
+func (c *canvas) glyph(x, y int, r rune, fg, bg rgb) {
+	if x < 0 || y < 0 || x >= c.w || y >= c.h {
+		return
+	}
+	c.cells[y*c.w+x] = cell{r: r, fg: fg, bg: bg, colored: true}
+}
+
 func (c *canvas) text(x, y int, text string, s style) {
 	for _, r := range text {
 		if x >= c.w {

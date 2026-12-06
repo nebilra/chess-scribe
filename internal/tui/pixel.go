@@ -72,12 +72,16 @@ func pixelBoardGeometry(l layout) (boardGeometry, bool) {
 	return boardGeometry{}, false
 }
 
-func drawPixelBoard(c *canvas, l layout, v viewState, state boardState) bool {
+// drawGraphicsBoard draws the board with the richest renderer that fits: block
+// art for the small tiers where per-pixel detail is impossible, and the pixel
+// artwork for the larger tiers.
+func drawGraphicsBoard(c *canvas, l layout, v viewState, state boardState) bool {
 	geo, ok := pixelBoardGeometry(l)
 	if !ok {
 		return false
 	}
 	squareH := (geo.tier.h + 1) / 2
+	blockArts, block := blockArtForTier(geo.tier)
 	b := v.game.Position().Board()
 	for row := 0; row < 8; row++ {
 		for file := 0; file < 8; file++ {
@@ -85,10 +89,13 @@ func drawPixelBoard(c *canvas, l layout, v viewState, state boardState) bool {
 			lastMove := square == state.lastFrom || square == state.lastTo || square == state.mark
 			inCheck := square == state.king && state.check != board.NoCheck
 			bg := squarePixelColor(file, 7-row, lastMove, inCheck)
-			drawPixelPiece(c,
-				geo.boardX+file*geo.tier.w,
-				geo.boardY+row*squareH,
-				b.Piece(square), geo.tier, bg)
+			x := geo.boardX + file*geo.tier.w
+			y := geo.boardY + row*squareH
+			if block {
+				drawBlockPiece(c, x, y, geo.tier.w, squareH, b.Piece(square), blockArts, bg)
+			} else {
+				drawPixelPiece(c, x, y, b.Piece(square), geo.tier, bg)
+			}
 		}
 	}
 
@@ -138,6 +145,32 @@ func drawPixelPiece(c *canvas, x, y int, piece chess.Piece, tier pieceTier, bg r
 			top := spriteColor(sprite, col, row, palette, bg)
 			bottom := spriteColor(sprite, col, row+1, palette, bg)
 			c.pixel(x+col, y+row/2, top, bottom)
+		}
+	}
+}
+
+func drawBlockPiece(c *canvas, x, y, squareW, squareH int, piece chess.Piece, arts map[chess.PieceType]blockArt, bg rgb) {
+	for row := 0; row < squareH; row++ {
+		for col := 0; col < squareW; col++ {
+			c.glyph(x+col, y+row, ' ', bg, bg)
+		}
+	}
+	if piece == chess.NoPiece {
+		return
+	}
+	art, ok := arts[piece.Type()]
+	if !ok {
+		return
+	}
+	fg := activePieceTheme.palette(piece.Color()).fill
+	ox := (squareW - art.w) / 2
+	oy := (squareH - art.h) / 2
+	for row, line := range art.lines {
+		for col, r := range []rune(line) {
+			if r == ' ' {
+				continue
+			}
+			c.glyph(x+ox+col, y+oy+row, r, fg, bg)
 		}
 	}
 }

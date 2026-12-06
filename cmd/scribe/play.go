@@ -255,6 +255,14 @@ func runLine(g *game.Game, scanner *bufio.Scanner, stdout, stderr io.Writer, pla
 		msTotal := int(time.Since(attemptStart).Milliseconds())
 
 		result := g.Resolve(line)
+		if result.Outcome == san.Ambiguous {
+			chosen, ok := chooseAmbiguous(scanner, stdout, result)
+			if !ok {
+				logLine(record, rawLine, result, true, msTotal, hintLevel)
+				return exitCode
+			}
+			result = chosen
+		}
 		if result.Outcome == san.Rejected {
 			logLine(record, rawLine, result, false, msTotal, hintLevel)
 			fmt.Fprintf(stdout, "✗ %s\n", result.Explanation)
@@ -294,6 +302,24 @@ func runLine(g *game.Game, scanner *bufio.Scanner, stdout, stderr io.Writer, pla
 
 	printFinal(stdout, g)
 	return exitCode
+}
+
+// chooseAmbiguous asks which reading of an ambiguous move was meant. The
+// first alternative is the b-pawn, the second the bishop.
+func chooseAmbiguous(scanner *bufio.Scanner, stdout io.Writer, result san.Result) (san.Result, bool) {
+	if len(result.Alternatives) != 2 {
+		return result, false
+	}
+	fmt.Fprintf(stdout, "%s ", result.Explanation)
+	if !scanner.Scan() {
+		fmt.Fprintln(stdout)
+		return result, false
+	}
+	answer := strings.ToLower(strings.TrimSpace(scanner.Text()))
+	if answer == "y" || answer == "yes" {
+		return result.Alternatives[0], true
+	}
+	return result.Alternatives[1], true
 }
 
 func logLine(record tui.Recorder, typed string, result san.Result, declined bool, msTotal, hintLevel int) {

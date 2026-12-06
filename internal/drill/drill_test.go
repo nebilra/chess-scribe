@@ -100,6 +100,21 @@ func TestErrorReplayWithoutErrors(t *testing.T) {
 	}
 }
 
+func TestGradeAmbiguousBReading(t *testing.T) {
+	const fen = "k7/8/8/8/8/2p5/1P6/4B2K w - - 0 1"
+
+	bishop := Drill{Kind: Transcribe, FEN: fen, UCI: "e1c3", SAN: "Bxc3"}
+	got := bishop.Grade("bxc3")
+	if got.Outcome != san.Inexact || got.Class != san.PieceLetter || got.CanonicalSAN != "Bxc3" {
+		t.Fatalf("bishop Grade(bxc3) = %+v, want inexact piece_letter Bxc3", got)
+	}
+
+	pawn := Drill{Kind: Transcribe, FEN: fen, UCI: "b2c3", SAN: "bxc3"}
+	if got := pawn.Grade("bxc3"); got.Outcome != san.Exact {
+		t.Fatalf("pawn Grade(bxc3) = %+v, want exact", got)
+	}
+}
+
 func TestGradeWrongLegalMove(t *testing.T) {
 	drills, err := Generate(Transcribe, rand.New(rand.NewSource(6)), 1, nil)
 	if err != nil {

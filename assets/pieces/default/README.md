@@ -18,11 +18,10 @@ checkerboard background. The dark sheet is used for these masters because its
 black background segments cleanly; the light sheet is kept as a reference and
 as a possible source for a future light-terminal theme.
 
-The renderer downsamples these masters for the larger sprite grids. At the
-small grids (5x4 through 12x10) the literal reduction loses too much of the
-silhouette, so those tiers use hand-tuned masks that keep the cross, crown,
-battlements, mitre and horse head readable. Both kinds of sprite use the same
-tone levels and palettes.
+The renderer uses these masters for the larger board tiers. The small board
+tiers (`8x6`, `10x8`, `12x10`) use multi-line Unicode block art instead, because
+a small character mosaic stays legible where a downsampled sprite turns into a
+blob. The `5x4` hand-tuned sprites are used only by the captured-piece rack.
 
 To replace the theme, add another set of six masters under `assets/pieces/` and
 point `mustLoadPieceTheme` at that directory.

@@ -59,7 +59,7 @@ func drawBoard(c *canvas, l layout, v viewState, state boardState, header string
 		c.textN(x+utf8.RuneCountInString(header), l.board.y, limit, " · CHECKMATE", styleRed)
 	}
 
-	if v.pixel && drawPixelBoard(c, l, v, state) {
+	if v.pixel && drawGraphicsBoard(c, l, v, state) {
 		return
 	}
 	drawTextBoard(c, l, v, state)

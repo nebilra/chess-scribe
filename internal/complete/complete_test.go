@@ -26,6 +26,8 @@ func TestAnalyze(t *testing.T) {
 		castleQ    = "4k3/8/8/8/8/8/8/R3K3 w Q - 0 1"
 		enPassant  = "4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 3"
 		check      = "4k3/5p2/8/7Q/8/8/8/K7 w - - 0 1"
+		bBoth      = "k7/8/8/8/8/2p5/1P6/4B2K w - - 0 1"
+		bBishop    = "k7/8/8/8/8/2p5/8/4B2K w - - 0 1"
 	)
 
 	tests := []struct {
@@ -69,6 +71,8 @@ func TestAnalyze(t *testing.T) {
 		{"en passant with annotation", enPassant, "exd6 e.p.", Complete, san.Exact, ""},
 		{"check missing suffix", check, "Qxf7", Complete, san.Inexact, san.CheckSuffix},
 		{"check", check, "Qxf7+", Complete, san.Exact, ""},
+		{"b pawn or bishop", bBoth, "bxc3", Complete, san.Ambiguous, ""},
+		{"b pawn or only bishop", bBishop, "bxc3", Complete, san.Inexact, san.PieceLetter},
 	}
 
 	for _, tc := range tests {

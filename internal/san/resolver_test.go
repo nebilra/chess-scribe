@@ -45,6 +45,70 @@ func TestResolveNilPosition(t *testing.T) {
 		t.Fatal("explanation is empty")
 	}
 }
+func TestResolveBPawnBishopAmbiguity(t *testing.T) {
+	const (
+		both = "k7/8/8/8/8/2p5/1P6/4B2K w - - 0 1"
+		only = "k7/8/8/8/8/2p5/8/4B2K w - - 0 1"
+		pawn = "k7/8/8/8/8/2p5/1P6/7K w - - 0 1"
+	)
+
+	t.Run("both captures ask", func(t *testing.T) {
+		got := resolveFEN(t, both, "bxc3")
+		if got.Outcome != Ambiguous {
+			t.Fatalf("Outcome = %q, want %q (result %+v)", got.Outcome, Ambiguous, got)
+		}
+		if len(got.Alternatives) != 2 {
+			t.Fatalf("Alternatives = %d, want 2", len(got.Alternatives))
+		}
+		pawnAlt, bishopAlt := got.Alternatives[0], got.Alternatives[1]
+		if pawnAlt.Outcome != Exact || pawnAlt.CanonicalSAN != "bxc3" {
+			t.Fatalf("pawn alternative = %+v, want exact bxc3", pawnAlt)
+		}
+		if bishopAlt.Outcome != Inexact || bishopAlt.Class != PieceLetter || bishopAlt.CanonicalSAN != "Bxc3" {
+			t.Fatalf("bishop alternative = %+v, want inexact piece_letter Bxc3", bishopAlt)
+		}
+	})
+
+	t.Run("bishop only is accepted", func(t *testing.T) {
+		got := resolveFEN(t, only, "bxc3")
+		if got.Outcome != Inexact || got.Class != PieceLetter || got.CanonicalSAN != "Bxc3" {
+			t.Fatalf("result = %+v, want inexact piece_letter Bxc3", got)
+		}
+	})
+
+	t.Run("pawn only is exact", func(t *testing.T) {
+		got := resolveFEN(t, pawn, "bxc3")
+		if got.Outcome != Exact || got.CanonicalSAN != "bxc3" {
+			t.Fatalf("result = %+v, want exact bxc3", got)
+		}
+	})
+
+	t.Run("uppercase bishop is not ambiguous", func(t *testing.T) {
+		got := resolveFEN(t, both, "Bxc3")
+		if got.Outcome != Exact || got.CanonicalSAN != "Bxc3" {
+			t.Fatalf("result = %+v, want exact Bxc3", got)
+		}
+	})
+
+	t.Run("pawn check suffix still selects the pawn", func(t *testing.T) {
+		got := resolveFEN(t, "8/8/8/8/3k4/2p5/1P6/4B2K w - - 0 1", "bxc3")
+		if got.Outcome != Ambiguous || len(got.Alternatives) != 2 {
+			t.Fatalf("result = %+v, want ambiguous with two readings", got)
+		}
+		pawnAlt := got.Alternatives[0]
+		if pawnAlt.Outcome != Inexact || pawnAlt.Class != CheckSuffix || pawnAlt.CanonicalSAN != "bxc3+" {
+			t.Fatalf("pawn alternative = %+v, want inexact check_suffix bxc3+", pawnAlt)
+		}
+	})
+
+	t.Run("missing promotion is not a bishop capture", func(t *testing.T) {
+		got := resolveFEN(t, "2r4k/1P6/4B3/8/8/8/8/K7 w - - 0 1", "bxc8")
+		if got.Outcome != Rejected || got.Class != PromotionSyntax {
+			t.Fatalf("result = %+v, want rejected promotion_syntax", got)
+		}
+	})
+}
+
 func TestResolveMandatoryCases(t *testing.T) {
 	const (
 		start        = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"

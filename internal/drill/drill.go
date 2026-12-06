@@ -121,6 +121,9 @@ func (d Drill) Grade(typed string) san.Result {
 		}
 	}
 	result := san.Resolve(pos, typed)
+	if result.Outcome == san.Ambiguous {
+		result = drillReading(result, pos, d.UCI, d.SAN)
+	}
 	if result.Outcome == san.Rejected {
 		return result
 	}
@@ -140,6 +143,22 @@ func (d Drill) Grade(typed string) san.Result {
 		Class:       san.ChessError,
 		Suggestion:  d.SAN,
 		Explanation: "That move is legal, but the highlighted move is " + d.SAN + ".",
+	}
+}
+
+// drillReading picks the ambiguous reading that matches the highlighted move,
+// so a drill can grade a lowercase b without an interactive question.
+func drillReading(result san.Result, pos *chess.Position, uci, sanText string) san.Result {
+	for _, alt := range result.Alternatives {
+		if alt.Move != nil && (chess.UCINotation{}).Encode(pos, alt.Move) == uci {
+			return alt
+		}
+	}
+	return san.Result{
+		Outcome:     san.Rejected,
+		Class:       san.ChessError,
+		Suggestion:  sanText,
+		Explanation: "That move is ambiguous — the highlighted move is " + sanText + ".",
 	}
 }
 

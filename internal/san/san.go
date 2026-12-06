@@ -19,6 +19,9 @@ const (
 	Inexact   Outcome = "inexact"
 	Corrected Outcome = "corrected"
 	Rejected  Outcome = "rejected"
+	// Ambiguous means the typed move has more than one legal reading and the
+	// player must choose which was meant.
+	Ambiguous Outcome = "ambiguous"
 )
 
 type ErrorClass string
@@ -48,6 +51,9 @@ type Result struct {
 	Class        ErrorClass
 	Suggestion   string
 	Explanation  string
+	// Alternatives holds the legal readings when Outcome is Ambiguous. The
+	// b-pawn reading comes first, the bishop reading second.
+	Alternatives []Result
 }
 
 type legalMove struct {
@@ -100,6 +106,10 @@ func Resolve(pos *chess.Position, typed string) Result {
 	moves := collectLegalMoves(pos)
 	input := normalize(typed)
 	norm := input.text
+
+	if res, ok := diagnoseBAmbiguity(moves, norm); ok {
+		return res
+	}
 
 	if lm, ok := findExact(moves, norm); ok {
 		if input.castlingShorthand && isCastling(lm) {
@@ -333,6 +343,73 @@ func findLongAlgebraic(moves []legalMove, norm string) (legalMove, bool) {
 	return legalMove{}, false
 }
 
+// diagnoseBAmbiguity handles the one genuinely ambiguous piece letter: a
+// lowercase b at the start of a capture is the b-file pawn, but the player may
+// have meant a bishop. When both captures are legal, ask which one was meant;
+// when only the bishop can make it, accept that reading.
+func diagnoseBAmbiguity(moves []legalMove, norm string) (Result, bool) {
+	p, ok := parseSANComponents(norm)
+	if !ok || p.piece != chess.Pawn || p.hasPieceLetter || !p.capture ||
+		p.disambFile != 'b' || p.disambRank != 0 {
+		return Result{}, false
+	}
+	// bxc8 without a promotion piece is incomplete, not a bishop capture.
+	if !p.hasPromo {
+		for _, lm := range moves {
+			if lm.piece == chess.Pawn && lm.to == p.dest && lm.promo != chess.NoPieceType &&
+				fileChar(lm.from.File()) == 'b' {
+				return Result{}, false
+			}
+		}
+	}
+
+	pawnBase, _ := splitSuffix(norm)
+	pawn, pawnOK := findReading(moves, pawnBase, p.dest, chess.Pawn, p.promo)
+	bishop, bishopOK := findReading(moves, "B"+pawnBase[1:], p.dest, chess.Bishop, chess.NoPieceType)
+
+	switch {
+	case pawnOK && bishopOK:
+		return Result{
+			Outcome: Ambiguous,
+			Explanation: "Both " + pawn.san + " and " + bishop.san +
+				" are legal — play the b-pawn? [y/N]",
+			Alternatives: []Result{
+				readingResult(pawn, norm),
+				bishopLetterResult(bishop),
+			},
+		}, true
+	case !pawnOK && bishopOK:
+		return bishopLetterResult(bishop), true
+	}
+	return Result{}, false
+}
+
+// findReading matches a legal move by its SAN without the check suffix.
+func findReading(moves []legalMove, base string, dest chess.Square, piece, promo chess.PieceType) (legalMove, bool) {
+	for _, lm := range moves {
+		if lm.piece != piece || lm.to != dest || lm.promo != promo || !lm.capture {
+			continue
+		}
+		if lmBase, _ := splitSuffix(lm.san); lmBase == base {
+			return lm, true
+		}
+	}
+	return legalMove{}, false
+}
+
+func readingResult(lm legalMove, typed string) Result {
+	_, suffixIn := splitSuffix(typed)
+	if res, ok := suffixResult(lm, suffixIn); ok {
+		return res
+	}
+	return exactResult(lm)
+}
+
+func bishopLetterResult(bishop legalMove) Result {
+	return inexactResult(bishop, PieceLetter,
+		"Lowercase b is the b-pawn — write "+bishop.san+" for the bishop.")
+}
+
 func diagnoseDisambiguation(moves []legalMove, norm string) (Result, bool) {
 	candidates := disambiguationCandidates(moves, norm)
 	if len(candidates) == 0 {
@@ -433,29 +510,39 @@ func diagnoseDisambiguationWrong(moves []legalMove, norm string) (Result, bool) 
 func diagnoseSuffix(moves []legalMove, norm string) (Result, bool) {
 	baseIn, suffixIn := splitSuffix(norm)
 	for _, lm := range moves {
-		baseCanon, suffixCanon := splitSuffix(lm.san)
-		if baseIn != baseCanon || suffixIn == suffixCanon {
+		baseCanon, _ := splitSuffix(lm.san)
+		if baseIn != baseCanon {
 			continue
 		}
-		class := CheckSuffix
-		var explanation string
-		switch {
-		case suffixCanon == "#" && suffixIn != "#":
-			class = MateSuffix
-			explanation = "That is checkmate — write " + lm.san + "."
-		case suffixIn == "#":
-			class = MateSuffix
-			explanation = "That is not checkmate — write " + lm.san + "."
-		case suffixCanon == "+" && suffixIn == "":
-			explanation = "That is check — write " + lm.san + "."
-		case suffixIn == "+" && suffixCanon == "":
-			explanation = "That is not check — write " + lm.san + "."
-		default:
-			explanation = "Write " + lm.san + "."
+		if res, ok := suffixResult(lm, suffixIn); ok {
+			return res, true
 		}
-		return inexactResult(lm, class, explanation), true
 	}
 	return Result{}, false
+}
+
+func suffixResult(lm legalMove, suffixIn string) (Result, bool) {
+	_, suffixCanon := splitSuffix(lm.san)
+	if suffixIn == suffixCanon {
+		return Result{}, false
+	}
+	class := CheckSuffix
+	var explanation string
+	switch {
+	case suffixCanon == "#" && suffixIn != "#":
+		class = MateSuffix
+		explanation = "That is checkmate — write " + lm.san + "."
+	case suffixIn == "#":
+		class = MateSuffix
+		explanation = "That is not checkmate — write " + lm.san + "."
+	case suffixCanon == "+" && suffixIn == "":
+		explanation = "That is check — write " + lm.san + "."
+	case suffixIn == "+" && suffixCanon == "":
+		explanation = "That is not check — write " + lm.san + "."
+	default:
+		explanation = "Write " + lm.san + "."
+	}
+	return inexactResult(lm, class, explanation), true
 }
 
 func diagnosePawnShorthand(moves []legalMove, norm string) (Result, bool) {

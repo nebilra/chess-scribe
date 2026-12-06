@@ -194,11 +194,89 @@ func TestSquarePixelColor(t *testing.T) {
 	}
 }
 
-func TestRenderViewPixelAndTextBoards(t *testing.T) {
+func TestBlockArtSetsAreComplete(t *testing.T) {
+	sets := []struct {
+		name string
+		arts map[chess.PieceType]blockArt
+		h    int
+	}{
+		{name: "compact", arts: compactBlockArt, h: 3},
+		{name: "extended", arts: extendedBlockArt, h: 4},
+		{name: "large", arts: largeBlockArt, h: 5},
+	}
+	for _, set := range sets {
+		if len(set.arts) != 6 {
+			t.Fatalf("%s set has %d pieces, want 6", set.name, len(set.arts))
+		}
+		for pieceType, art := range set.arts {
+			if art.w != blockArtWidth || art.h != set.h {
+				t.Errorf("%s %s is %dx%d, want %dx%d", set.name, pieceType, art.w, art.h, blockArtWidth, set.h)
+			}
+			for i, line := range art.lines {
+				if len([]rune(line)) != art.w {
+					t.Errorf("%s %s line %d width = %d, want %d", set.name, pieceType, i, len([]rune(line)), art.w)
+				}
+			}
+		}
+	}
+}
+
+func TestBlockArtRendersGlyphs(t *testing.T) {
+	bg := rgb{0x11, 0x22, 0x33}
+	c := newCanvas(8, 3)
+	drawBlockPiece(c, 0, 0, 8, 3, chess.NewPiece(chess.King, chess.White), compactBlockArt, bg)
+	if c.cells[0].r != ' ' || c.cells[0].bg != bg {
+		t.Fatalf("top-left cell = %+v, want the square background", c.cells[0])
+	}
+	if c.cells[3].r != '█' {
+		t.Fatalf("block-art king top row = %q, want the cross stem", string(c.cells[3].r))
+	}
+	if c.cells[8+1].r != '▄' || c.cells[8+3].r != '█' {
+		t.Fatalf("block-art king arms row = %q/%q, want the cross arms", string(c.cells[8+1].r), string(c.cells[8+3].r))
+	}
+}
+
+func TestBlockArtTintsWhiteAndBlackDifferently(t *testing.T) {
+	find := func(color chess.Color) (rgb, bool) {
+		c := newCanvas(8, 3)
+		drawBlockPiece(c, 0, 0, 8, 3, chess.NewPiece(chess.King, color), compactBlockArt, lightSquare)
+		for _, cell := range c.cells {
+			if cell.r == '█' {
+				return cell.fg, true
+			}
+		}
+		return rgb{}, false
+	}
+	white, ok := find(chess.White)
+	if !ok {
+		t.Fatal("white king cross not found")
+	}
+	black, ok := find(chess.Black)
+	if !ok {
+		t.Fatal("black king cross not found")
+	}
+	if white == black {
+		t.Fatal("white and black block-art kings rendered the same colour")
+	}
+}
+
+func TestRenderViewUsesBlockArt(t *testing.T) {
+	for _, size := range [][2]int{{120, 30}, {140, 42}, {160, 50}} {
+		out := stripANSI(renderView(viewState{width: size[0], height: size[1], game: newTestGame(t), level: 4, pixel: true}))
+		if !strings.Contains(out, "▄████▄") {
+			t.Errorf("%dx%d board does not contain the block-art king cross", size[0], size[1])
+		}
+		if !strings.Contains(out, "▞") {
+			t.Errorf("%dx%d board does not contain the block-art bishop slit", size[0], size[1])
+		}
+	}
+}
+
+func TestRenderViewGraphicsAndTextBoards(t *testing.T) {
 	g := newTestGame(t)
-	pixel := stripANSI(renderView(viewState{width: 140, height: 42, game: g, level: 4, pixel: true}))
-	if !strings.Contains(pixel, "▀") {
-		t.Fatal("pixel board does not use half-block cells")
+	graphics := stripANSI(renderView(viewState{width: 140, height: 42, game: g, level: 4, pixel: true}))
+	if !strings.Contains(graphics, "▄████▄") {
+		t.Fatal("graphics board does not use block-art pieces")
 	}
 
 	text := stripANSI(renderView(viewState{width: 80, height: 24, game: g, level: 4}))
