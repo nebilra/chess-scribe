@@ -71,3 +71,25 @@ func TestHistoryStartingWithBlack(t *testing.T) {
 		t.Fatalf("History = %q, want %q", got, want)
 	}
 }
+
+func TestASCIIOrientedFlipsRanksAndFiles(t *testing.T) {
+	flipped := ASCIIOriented(chess.StartingPosition(), true)
+	for _, want := range []string{
+		"h g f e d c b a",
+		"1 R N B K Q B N R  1",
+		"8 r n b k q b n r  8",
+	} {
+		if !strings.Contains(flipped, want) {
+			t.Fatalf("flipped board missing %q:\n%s", want, flipped)
+		}
+	}
+}
+
+func TestASCIIMarkedOriented(t *testing.T) {
+	flipped := ASCIIMarkedOriented(chess.StartingPosition(), map[chess.Square]byte{
+		chess.E4: '?',
+	}, true)
+	if !strings.Contains(flipped, "4 . . . ? . . . .  4") {
+		t.Fatalf("flipped board missing marker:\n%s", flipped)
+	}
+}

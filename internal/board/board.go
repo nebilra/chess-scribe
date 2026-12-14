@@ -16,12 +16,33 @@ func ASCII(pos *chess.Position) string {
 	return ASCIIMarked(pos, nil)
 }
 
+// ASCIIOriented renders the board from White's perspective, or from Black's
+// when flipped is true.
+func ASCIIOriented(pos *chess.Position, flipped bool) string {
+	return ASCIIMarkedOriented(pos, nil, flipped)
+}
+
 func ASCIIMarked(pos *chess.Position, marks map[chess.Square]byte) string {
+	return ASCIIMarkedOriented(pos, marks, false)
+}
+
+func ASCIIMarkedOriented(pos *chess.Position, marks map[chess.Square]byte, flipped bool) string {
+	ranks := []int{7, 6, 5, 4, 3, 2, 1, 0}
+	files := []int{0, 1, 2, 3, 4, 5, 6, 7}
+	if flipped {
+		ranks = []int{0, 1, 2, 3, 4, 5, 6, 7}
+		files = []int{7, 6, 5, 4, 3, 2, 1, 0}
+	}
+
 	var b strings.Builder
-	b.WriteString("\n  a b c d e f g h\n")
-	for rank := 7; rank >= 0; rank-- {
+	b.WriteString("\n  ")
+	for _, file := range files {
+		fmt.Fprintf(&b, "%c ", 'a'+file)
+	}
+	b.WriteString("\n")
+	for _, rank := range ranks {
 		fmt.Fprintf(&b, "%d ", rank+1)
-		for file := 0; file < 8; file++ {
+		for _, file := range files {
 			square := chess.NewSquare(chess.File(file), chess.Rank(rank))
 			if mark, ok := marks[square]; ok {
 				b.WriteByte(mark)
@@ -32,7 +53,11 @@ func ASCIIMarked(pos *chess.Position, marks map[chess.Square]byte) string {
 		}
 		fmt.Fprintf(&b, " %d\n", rank+1)
 	}
-	b.WriteString("  a b c d e f g h\n")
+	b.WriteString("  ")
+	for _, file := range files {
+		fmt.Fprintf(&b, "%c ", 'a'+file)
+	}
+	b.WriteString("\n")
 	return b.String()
 }
 

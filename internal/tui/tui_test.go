@@ -5,8 +5,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/corentings/chess/v2"
-
 	"github.com/patrix/chess-scribe/internal/san"
 )
 
@@ -16,9 +14,9 @@ func TestAvailableFalseWithoutTerminal(t *testing.T) {
 	}
 }
 
-func TestPlayRequiresGameAndInput(t *testing.T) {
-	if _, err := Play(nil, nil, nil, chess.White, 4, nil, nil, nil, false); err == nil {
-		t.Fatal("Play accepted a nil game and input")
+func TestPlayRequiresGameAndSession(t *testing.T) {
+	if _, err := Play(nil, nil, PlayConfig{}); err == nil {
+		t.Fatal("Play accepted a nil session and game")
 	}
 }
 

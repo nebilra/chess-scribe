@@ -63,13 +63,11 @@ func renderDrillView(v drillViewState) string {
 	drawDivider(c, l)
 	drawDrillPanel(c, l, v)
 	drawInput(c, l, viewState{
-		game:         v.game,
-		pixel:        v.pixel,
-		buffer:       v.buffer,
-		placeholder:  drillPlaceholder(v.drill),
-		message:      v.message,
-		messageStyle: v.messageStyle,
-		hintText:     v.hintText,
+		game:        v.game,
+		pixel:       v.pixel,
+		buffer:      v.buffer,
+		placeholder: drillPlaceholder(v.drill),
+		hintText:    v.hintText,
 	})
 	drawDrillStatus(c, l, v)
 	drawDrillHelp(c, l, v.review, v.index+1 >= v.total)
@@ -115,10 +113,18 @@ func drawDrillPanel(c *canvas, l layout, v drillViewState) {
 		{"", styleNone},
 	}
 	if v.review {
+		answer := "Answer: " + v.drill.Target()
+		answerStyle := styleGreen
+		if v.message != "" {
+			answer = v.message
+			answerStyle = v.messageStyle
+		}
 		lines = append(lines,
-			drillPanelLine{"Answer: " + v.drill.Target(), styleGreen},
+			drillPanelLine{answer, answerStyle},
 			drillPanelLine{reviewPrompt(v.index, v.total), styleDim},
 		)
+	} else if v.message != "" {
+		lines = append(lines, drillPanelLine{v.message, v.messageStyle})
 	} else {
 		lines = append(lines, drillPanelLine{"Answers submit automatically.", styleDim})
 	}
@@ -154,16 +160,16 @@ func drawDrillStatus(c *canvas, l layout, v drillViewState) {
 
 func drawDrillHelp(c *canvas, l layout, review, last bool) {
 	if review {
-		next := "Enter next drill · Ctrl-C quits"
+		next := "Enter next drill · Ctrl-C ends the drill"
 		if last {
-			next = "Enter to finish · Ctrl-C quits"
+			next = "Enter to finish · Ctrl-C ends the drill"
 		}
 		c.text(1, l.help1Y, next, styleDim)
 		c.text(1, l.help2Y, "The answer is shown in the input panel.", styleDim)
 		return
 	}
 	c.text(1, l.help1Y, "? hint · Enter submits · Backspace edits", styleDim)
-	c.text(1, l.help2Y, "Ctrl-C quits · q is input, not quit", styleDim)
+	c.text(1, l.help2Y, "Ctrl-C ends the drill · q is input, not quit", styleDim)
 }
 
 func kindLabel(kind drill.Kind) string {

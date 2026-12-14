@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/patrix/chess-scribe/internal/san"
 )
@@ -354,5 +355,81 @@ func TestMigrationAddsDrillType(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("drill_type column was not added")
+	}
+}
+
+func TestSessionVariant(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "scribe.db")
+	st, err := Open(path)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+
+	id, err := st.StartSession(Session{
+		Mode:     "play",
+		Variant:  "score-sheet",
+		Level:    4,
+		StartFEN: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+	})
+	if err != nil {
+		t.Fatalf("StartSession: %v", err)
+	}
+	var variant sql.NullString
+	if err := st.db.QueryRow(`SELECT variant FROM session WHERE id = ?`, id).Scan(&variant); err != nil {
+		t.Fatalf("query variant: %v", err)
+	}
+	if !variant.Valid || variant.String != "score-sheet" {
+		t.Fatalf("variant = %+v, want score-sheet", variant)
+	}
+}
+
+func TestSprintRuns(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "scribe.db")
+	st, err := Open(path)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+
+	at := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	runs := []SprintRun{
+		{StartedAt: at, Duration: 60, Score: 1200, Exact: 12, Misses: 2, BestStreak: 5},
+		{StartedAt: at.Add(time.Minute), Duration: 60, Score: 2400, Exact: 20, Misses: 1, BestStreak: 9},
+		{StartedAt: at.Add(2 * time.Minute), Duration: 60, Score: 2400, Exact: 22, Misses: 0, BestStreak: 11},
+		{StartedAt: at.Add(3 * time.Minute), Duration: 60, Score: 800, Exact: 8, Misses: 3, BestStreak: 2},
+	}
+	for i, run := range runs {
+		recorded, err := st.RecordSprint(run)
+		if err != nil {
+			t.Fatalf("RecordSprint %d: %v", i, err)
+		}
+		if recorded.ID == 0 {
+			t.Fatalf("RecordSprint %d returned no id", i)
+		}
+	}
+
+	top, err := st.SprintTop(3)
+	if err != nil {
+		t.Fatalf("SprintTop: %v", err)
+	}
+	if len(top) != 3 {
+		t.Fatalf("SprintTop returned %d runs, want 3", len(top))
+	}
+	if top[0].Score != 2400 || top[0].Exact != 22 {
+		t.Fatalf("top run = %+v, want score 2400 with 22 exact", top[0])
+	}
+	if top[1].Score != 2400 || top[1].Exact != 20 {
+		t.Fatalf("second run = %+v, want score 2400 with 20 exact", top[1])
+	}
+	best, err := st.SprintBest()
+	if err != nil {
+		t.Fatalf("SprintBest: %v", err)
+	}
+	if best != 2400 {
+		t.Fatalf("SprintBest = %d, want 2400", best)
+	}
+	if _, err := st.RecordSprint(SprintRun{Duration: 0}); err == nil {
+		t.Fatal("RecordSprint accepted a zero duration")
 	}
 }

@@ -26,6 +26,7 @@ func runPlay(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	enginePath := flags.String("engine", engine.DefaultPath, "path to a UCI engine")
 	levelFlag := flags.Int("level", engine.DefaultLevel, "engine level 1-12")
 	colorFlag := flags.String("color", "white", "player colour: white or black")
+	modeFlag := flags.String("mode", "free", "game mode: free or score-sheet")
 	fenFlag := flags.String("fen", "", "starting FEN (default: standard)")
 	dbFlag := flags.String("db", "", "SQLite database path")
 	pgnFlag := flags.String("pgn", "", "write the game as PGN to this path")
@@ -35,7 +36,7 @@ func runPlay(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return 2
 	}
 	if flags.NArg() != 0 {
-		fmt.Fprintln(stderr, `usage: scribe play [--engine PATH] [--level 1-12] [--color white|black] [--fen FEN] [--db PATH] [--pgn PATH] [--line] [--no-pixel]`)
+		fmt.Fprintln(stderr, `usage: scribe play [--engine PATH] [--level 1-12] [--color white|black] [--mode free|score-sheet] [--fen FEN] [--db PATH] [--pgn PATH] [--line] [--no-pixel]`)
 		return 2
 	}
 	if _, ok := engine.ProfileForLevel(*levelFlag); !ok {
@@ -46,6 +47,32 @@ func runPlay(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if !ok {
 		fmt.Fprintf(stderr, "invalid colour %q: use white or black\n", *colorFlag)
 		return 2
+	}
+	mode, ok := parseMode(*modeFlag)
+	if !ok {
+		fmt.Fprintf(stderr, "invalid mode %q: use free or score-sheet\n", *modeFlag)
+		return 2
+	}
+
+	if (*lineMode || !tui.Available(stdin, stdout)) && mode == tui.ModeScoreSheet {
+		fmt.Fprintln(stderr, "score-sheet mode needs the full-screen UI")
+		return 2
+	}
+	if !*lineMode && tui.Available(stdin, stdout) {
+		return runApp(appOptions{
+			enginePath: *enginePath,
+			dbPath:     *dbFlag,
+			level:      *levelFlag,
+			color:      playerColor,
+			mode:       mode,
+			start:      startPlay,
+			noPixel:    *noPixel,
+			fen:        *fenFlag,
+			pgnPath:    *pgnFlag,
+			stdin:      stdin,
+			stdout:     stdout,
+			stderr:     stderr,
+		})
 	}
 
 	g := game.NewStandard()
@@ -80,8 +107,13 @@ func runPlay(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	defer func() { _ = st.Close() }()
 
+	variant := "free"
+	if mode == tui.ModeScoreSheet {
+		variant = "score-sheet"
+	}
 	sessionID, err := st.StartSession(store.Session{
 		Mode:        "play",
+		Variant:     variant,
 		PlayerColor: strings.ToLower(colorName(playerColor)),
 		Level:       *levelFlag,
 		StartFEN:    g.FEN(),
@@ -128,19 +160,7 @@ func runPlay(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return st.RecordTakeback(sessionID, ply)
 	}
 
-	exitCode := 0
-	if !*lineMode && tui.Available(stdin, stdout) {
-		in, _ := stdin.(*os.File)
-		code, err := tui.Play(g, in, stdout, playerColor, *levelFlag, eng.BestMove, record, recordTakeBack, *noPixel)
-		if err != nil {
-			fmt.Fprintf(stderr, "tui: %v\n", err)
-			exitCode = 1
-		} else {
-			exitCode = code
-		}
-	} else {
-		exitCode = runLine(g, bufio.NewScanner(stdin), stdout, stderr, playerColor, *levelFlag, eng, record, recordTakeBack)
-	}
+	exitCode := runLine(g, bufio.NewScanner(stdin), stdout, stderr, playerColor, *levelFlag, eng, record, recordTakeBack)
 
 	result := sessionResult(g, playerColor)
 	if err := st.EndSession(sessionID, result); err != nil {

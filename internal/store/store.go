@@ -25,7 +25,8 @@ const (
 		level        INTEGER,
 		start_fen    TEXT NOT NULL,
 		result       TEXT,
-		drill_type   TEXT
+		drill_type   TEXT,
+		variant      TEXT
 	)`
 
 	schemaSubmission = `CREATE TABLE IF NOT EXISTS submission (
@@ -57,6 +58,18 @@ const (
 	)`
 
 	schemaTakebackIndex = `CREATE INDEX IF NOT EXISTS takeback_session ON takeback(session_id)`
+
+	schemaSprintRun = `CREATE TABLE IF NOT EXISTS sprint_run (
+		id               INTEGER PRIMARY KEY,
+		started_at       TEXT NOT NULL,
+		duration_seconds INTEGER NOT NULL,
+		score            INTEGER NOT NULL,
+		exact            INTEGER NOT NULL,
+		misses           INTEGER NOT NULL,
+		best_streak      INTEGER NOT NULL
+	)`
+
+	schemaSprintIndex = `CREATE INDEX IF NOT EXISTS sprint_run_score ON sprint_run(score DESC, exact DESC, started_at)`
 )
 
 type Store struct {
@@ -70,6 +83,7 @@ type Session struct {
 	Level       int
 	StartFEN    string
 	DrillType   string
+	Variant     string
 }
 
 type Submission struct {
@@ -159,12 +173,18 @@ func Open(path string) (*Store, error) {
 }
 
 func migrate(db *sql.DB) error {
-	for _, stmt := range []string{schemaSession, schemaSubmission, schemaIndex, schemaTakeback, schemaTakebackIndex} {
+	for _, stmt := range []string{
+		schemaSession, schemaSubmission, schemaIndex, schemaTakeback, schemaTakebackIndex,
+		schemaSprintRun, schemaSprintIndex,
+	} {
 		if _, err := db.Exec(stmt); err != nil {
 			return fmt.Errorf("store: migrate: %w", err)
 		}
 	}
 	if err := ensureColumn(db, "session", "drill_type", "TEXT"); err != nil {
+		return err
+	}
+	if err := ensureColumn(db, "session", "variant", "TEXT"); err != nil {
 		return err
 	}
 	return nil
@@ -206,9 +226,9 @@ func (s *Store) Close() error {
 
 func (s *Store) StartSession(session Session) (int64, error) {
 	result, err := s.db.Exec(
-		`INSERT INTO session (mode, started_at, player_color, level, start_fen, drill_type) VALUES (?, ?, ?, ?, ?, ?)`,
+		`INSERT INTO session (mode, started_at, player_color, level, start_fen, drill_type, variant) VALUES (?, ?, ?, ?, ?, ?, ?)`,
 		session.Mode, now(), nullIfEmpty(session.PlayerColor), nullIfZero(session.Level), session.StartFEN,
-		nullIfEmpty(session.DrillType),
+		nullIfEmpty(session.DrillType), nullIfEmpty(session.Variant),
 	)
 	if err != nil {
 		return 0, fmt.Errorf("store: start session: %w", err)
@@ -304,6 +324,86 @@ func (s *Store) Summary(sessionID int64) (Summary, error) {
 		return Summary{}, fmt.Errorf("store: iterate classes: %w", err)
 	}
 	return summary, nil
+}
+
+// SprintRun is one completed 60-second notation sprint.
+type SprintRun struct {
+	ID         int64
+	StartedAt  time.Time
+	Duration   int
+	Score      int
+	Exact      int
+	Misses     int
+	BestStreak int
+}
+
+// RecordSprint stores a completed sprint and returns it with its id and start
+// time filled in.
+func (s *Store) RecordSprint(run SprintRun) (SprintRun, error) {
+	if run.Duration <= 0 {
+		return SprintRun{}, errors.New("store: sprint duration must be positive")
+	}
+	if run.StartedAt.IsZero() {
+		run.StartedAt = time.Now().UTC()
+	}
+	result, err := s.db.Exec(
+		`INSERT INTO sprint_run (started_at, duration_seconds, score, exact, misses, best_streak)
+		 VALUES (?, ?, ?, ?, ?, ?)`,
+		run.StartedAt.UTC().Format(time.RFC3339Nano), run.Duration, run.Score, run.Exact, run.Misses, run.BestStreak,
+	)
+	if err != nil {
+		return SprintRun{}, fmt.Errorf("store: record sprint: %w", err)
+	}
+	id, err := result.LastInsertId()
+	if err != nil {
+		return SprintRun{}, fmt.Errorf("store: sprint id: %w", err)
+	}
+	run.ID = id
+	return run, nil
+}
+
+// SprintTop returns the best sprint runs, highest score first.
+func (s *Store) SprintTop(limit int) ([]SprintRun, error) {
+	if limit <= 0 {
+		limit = 5
+	}
+	rows, err := s.db.Query(
+		`SELECT id, started_at, duration_seconds, score, exact, misses, best_streak
+		 FROM sprint_run
+		 ORDER BY score DESC, exact DESC, started_at ASC, id ASC
+		 LIMIT ?`,
+		limit,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("store: query sprints: %w", err)
+	}
+	defer rows.Close()
+
+	var runs []SprintRun
+	for rows.Next() {
+		var run SprintRun
+		var startedAt string
+		if err := rows.Scan(&run.ID, &startedAt, &run.Duration, &run.Score, &run.Exact, &run.Misses, &run.BestStreak); err != nil {
+			return nil, fmt.Errorf("store: scan sprint: %w", err)
+		}
+		if parsed, err := time.Parse(time.RFC3339Nano, startedAt); err == nil {
+			run.StartedAt = parsed
+		}
+		runs = append(runs, run)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: iterate sprints: %w", err)
+	}
+	return runs, nil
+}
+
+// SprintBest returns the highest recorded sprint score, or zero.
+func (s *Store) SprintBest() (int, error) {
+	var score int
+	if err := s.db.QueryRow(`SELECT COALESCE(MAX(score), 0) FROM sprint_run`).Scan(&score); err != nil {
+		return 0, fmt.Errorf("store: sprint best: %w", err)
+	}
+	return score, nil
 }
 
 func now() string {

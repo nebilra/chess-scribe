@@ -1,25 +1,35 @@
 package tui
 
 import (
+	"errors"
 	"io"
 	"os"
 
 	"github.com/patrix/chess-scribe/internal/progress"
 )
 
-// Progress runs the full-screen 30-day report. Scrolling moves through the
-// class list; q, Esc, and Ctrl-C close the screen.
+// Progress runs the full-screen 30-day report in its own session. Callers that
+// already own a session should use ProgressScreen.
 func Progress(report progress.Report, input *os.File, output io.Writer) error {
 	session, err := OpenSession(input, output)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = session.Close() }()
+	return ProgressScreen(session, report)
+}
+
+// ProgressScreen runs the full-screen 30-day report on an existing session.
+// Scrolling moves through the class list; q, Esc, and Ctrl-C close the screen.
+func ProgressScreen(session *Session, report progress.Report) error {
+	if session == nil {
+		return errors.New("tui: no session")
+	}
 
 	scroll := 0
 	render := func() {
 		width, height := session.Size()
-		_, _ = io.WriteString(output, renderProgressView(progressViewState{
+		_, _ = io.WriteString(session.output, renderProgressView(progressViewState{
 			width:  width,
 			height: height,
 			report: report,

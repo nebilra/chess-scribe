@@ -162,3 +162,109 @@ func TestMedian(t *testing.T) {
 		}
 	}
 }
+
+func TestRecentErrorsIncludesInexact(t *testing.T) {
+	st, err := Open(t.TempDir() + "/scribe.db")
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+	sessionID := testSession(t, st)
+
+	if err := st.Record(sessionID, Submission{
+		Ply:          1,
+		FENBefore:    "fen-1",
+		Typed:        "Nd2",
+		ResolvedUCI:  "b1d2",
+		CanonicalSAN: "Nbd2",
+		Outcome:      san.Inexact,
+		ErrorClass:   san.DisambiguationMissing,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	replays, err := st.RecentErrors(10)
+	if err != nil {
+		t.Fatalf("RecentErrors: %v", err)
+	}
+	if len(replays) != 1 {
+		t.Fatalf("RecentErrors = %+v, want one inexact replay", replays)
+	}
+	if replays[0].SAN != "Nbd2" || replays[0].Class != san.DisambiguationMissing {
+		t.Fatalf("replay = %+v", replays[0])
+	}
+}
+
+func TestSessionReplayable(t *testing.T) {
+	st, err := Open(t.TempDir() + "/scribe.db")
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+
+	empty := testSession(t, st)
+	if replayable, err := st.SessionReplayable(empty); err != nil || replayable {
+		t.Fatalf("empty session replayable = %v, %v", replayable, err)
+	}
+
+	rejected := testSession(t, st)
+	if err := st.Record(rejected, Submission{
+		Ply:        1,
+		FENBefore:  "fen",
+		Typed:      "Ke2",
+		Outcome:    san.Rejected,
+		ErrorClass: san.ChessError,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if replayable, err := st.SessionReplayable(rejected); err != nil || replayable {
+		t.Fatalf("rejected-only session replayable = %v, %v", replayable, err)
+	}
+
+	inexact := testSession(t, st)
+	if err := st.Record(inexact, Submission{
+		Ply:          1,
+		FENBefore:    "fen",
+		Typed:        "Nd2",
+		ResolvedUCI:  "b1d2",
+		CanonicalSAN: "Nbd2",
+		Outcome:      san.Inexact,
+		ErrorClass:   san.DisambiguationMissing,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if replayable, err := st.SessionReplayable(inexact); err != nil || !replayable {
+		t.Fatalf("inexact session replayable = %v, %v", replayable, err)
+	}
+}
+
+func TestSessionReplayableAfterRetry(t *testing.T) {
+	st, err := Open(t.TempDir() + "/scribe.db")
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+	sessionID := testSession(t, st)
+
+	if err := st.Record(sessionID, Submission{
+		Ply:        1,
+		FENBefore:  "fen",
+		Typed:      "Ke2",
+		Outcome:    san.Rejected,
+		ErrorClass: san.ChessError,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Record(sessionID, Submission{
+		Ply:          1,
+		FENBefore:    "fen",
+		Typed:        "e4",
+		ResolvedUCI:  "e2e4",
+		CanonicalSAN: "e4",
+		Outcome:      san.Exact,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if replayable, err := st.SessionReplayable(sessionID); err != nil || !replayable {
+		t.Fatalf("retried session replayable = %v, %v", replayable, err)
+	}
+}

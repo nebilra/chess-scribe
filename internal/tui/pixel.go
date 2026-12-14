@@ -84,12 +84,16 @@ func drawGraphicsBoard(c *canvas, l layout, v viewState, state boardState) bool 
 	blockArts, block := blockArtForTier(geo.tier)
 	b := v.game.Position().Board()
 	for row := 0; row < 8; row++ {
-		for file := 0; file < 8; file++ {
-			square := chess.NewSquare(chess.File(file), chess.Rank(7-row))
+		for col := 0; col < 8; col++ {
+			file, rank := col, 7-row
+			if v.flipped {
+				file, rank = 7-col, row
+			}
+			square := chess.NewSquare(chess.File(file), chess.Rank(rank))
 			lastMove := square == state.lastFrom || square == state.lastTo || square == state.mark
 			inCheck := square == state.king && state.check != board.NoCheck
-			bg := squarePixelColor(file, 7-row, lastMove, inCheck)
-			x := geo.boardX + file*geo.tier.w
+			bg := squarePixelColor(file, rank, lastMove, inCheck)
+			x := geo.boardX + col*geo.tier.w
 			y := geo.boardY + row*squareH
 			if block {
 				drawBlockPiece(c, x, y, geo.tier.w, squareH, b.Piece(square), blockArts, bg)
@@ -100,11 +104,19 @@ func drawGraphicsBoard(c *canvas, l layout, v viewState, state boardState) bool 
 	}
 
 	for row := 0; row < 8; row++ {
-		c.textN(geo.boardX-1, geo.boardY+row*squareH+squareH/2, 1, strconv.Itoa(8-row), styleDim)
+		label := 8 - row
+		if v.flipped {
+			label = row + 1
+		}
+		c.textN(geo.boardX-1, geo.boardY+row*squareH+squareH/2, 1, strconv.Itoa(label), styleDim)
 	}
-	for file := 0; file < 8; file++ {
-		x := geo.boardX + file*geo.tier.w + geo.tier.w/2
-		c.set(x, geo.boardY+geo.boardH, rune('a'+file), styleDim)
+	for col := 0; col < 8; col++ {
+		label := rune('a' + col)
+		if v.flipped {
+			label = rune('h' - col)
+		}
+		x := geo.boardX + col*geo.tier.w + geo.tier.w/2
+		c.set(x, geo.boardY+geo.boardH, label, styleDim)
 	}
 
 	drawPixelRack(c, geo, state)

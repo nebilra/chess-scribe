@@ -51,12 +51,12 @@ func TestRenderViewFillsTerminal(t *testing.T) {
 		}
 	}
 	for _, want := range []string{
-		"PLAY · level 4 · White to move",
+		"FREE PLAY · L4 · White to move",
 		"MOVES", "White", "Black", "e4", "Nf6",
 		"INPUT", "Nbd2", "✓ Nbd2", "It starts on b1.",
-		"accepted 3 · exact 2 · errors 1",
-		"? hint", "u takeback", "↑ recall", "PgUp/PgDn history",
-		"Ctrl-C quits", "q is a queen move, not quit",
+		"3 played · 67% exact · 1 error · streak 0",
+		"? hint", "u undo", "↑ recall", "PgUp/PgDn history",
+		"Ctrl-C quit", "Esc menu",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("screen does not contain %q", want)
@@ -181,5 +181,39 @@ func TestVerdictStyles(t *testing.T) {
 		if got := verdictStyle(tc.res); got != tc.want {
 			t.Errorf("verdictStyle(%s) = %d, want %d", tc.res.Outcome, got, tc.want)
 		}
+	}
+}
+
+func TestTallyStreak(t *testing.T) {
+	var got tally
+	got.add(san.Result{Outcome: san.Exact}, false)
+	got.add(san.Result{Outcome: san.Exact}, false)
+	got.add(san.Result{Outcome: san.Inexact}, false)
+	got.add(san.Result{Outcome: san.Exact}, false)
+	if got.Streak != 1 {
+		t.Errorf("streak = %d, want 1", got.Streak)
+	}
+	if got.BestStreak != 2 {
+		t.Errorf("best streak = %d, want 2", got.BestStreak)
+	}
+	got.add(san.Result{Outcome: san.Corrected}, true)
+	if got.Streak != 0 {
+		t.Errorf("declined move left streak at %d, want 0", got.Streak)
+	}
+}
+
+func TestRenderViewFlipsBoard(t *testing.T) {
+	out := stripANSI(renderView(viewState{
+		width:   80,
+		height:  24,
+		game:    game.NewStandard(),
+		level:   4,
+		flipped: true,
+	}))
+	if !strings.Contains(out, "h g f e d c b a") {
+		t.Fatal("flipped view does not reverse the file labels")
+	}
+	if !strings.Contains(out, "1 R N B") {
+		t.Fatal("flipped view does not put White's back rank at the top")
 	}
 }

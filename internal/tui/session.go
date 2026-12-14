@@ -97,8 +97,14 @@ func NewSettleTimer(delay time.Duration) *SettleTimer {
 
 // Reset restarts the countdown.
 func (t *SettleTimer) Reset() {
+	t.ResetAfter(t.delay)
+}
+
+// ResetAfter restarts the countdown with a one-off delay. The normal delay is
+// used again on the next Reset.
+func (t *SettleTimer) ResetAfter(delay time.Duration) {
 	t.Stop()
-	t.timer = time.NewTimer(t.delay)
+	t.timer = time.NewTimer(delay)
 	t.ch = t.timer.C
 }
 

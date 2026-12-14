@@ -29,6 +29,8 @@ ambiguous, which knight you meant, and that the answer was `Nbd2`.
   error classes in all.
 - **Real games.** Twelve calibrated Stockfish levels, from beginner to a
   2000 Elo cap.
+- **Modes with stakes.** Free Play coaches you through mistakes; Score Sheet
+  gives you three strikes. Sprint is a 60-second notation run with a local top 5.
 - **Targeted practice.** Drills for transcription, ambiguity, board coordinates,
   and the mistakes from your own games.
 - **Visible progress.** A 30-day report tracks exact rate, errors per 100 moves,
@@ -40,9 +42,10 @@ ambiguous, which knight you meant, and that the answer was `Nbd2`.
 
 You need:
 
-- A terminal of at least 72×22 for the full-screen UI. Below that, use
-  `--line` or a larger terminal.
+- A terminal of at least 72×22 for the full-screen game and Sprint. The menu
+  works at 60×22; `play`, `drill`, and `progress` have `--line` fallbacks.
 - [Stockfish](https://stockfishchess.org/) on `PATH`, or pass `--engine PATH`.
+  Sprint, Drill, and Progress work without it.
 
 ### Prebuilt binary
 
@@ -89,27 +92,62 @@ uses it.
 
 ## Usage
 
+```sh
+scribe
+```
+
+opens the menu: Free Play, Score Sheet, Sprint, Drill, and Progress. The game
+setup screen chooses the Stockfish level (1–12) and your colour. The modes are
+also available as subcommands:
+
 ### Play a game
 
 ```sh
-scribe play
-```
-
-You play White against level 4. Type a move; the full-screen view submits it as
-soon as it is complete, and Enter submits immediately. Exact moves are accepted,
-inexact moves are accepted with a one-line correction, and rejected moves are
-explained instead of silently ignored.
-
-```sh
-scribe play --level 6 --color black    # a stronger opponent, as Black
+scribe play                            # jump straight to game setup
+scribe play --level 6 --color black    # prefill setup as a stronger Black
+scribe play --mode score-sheet         # open setup for Score Sheet
 scribe play --pgn game.pgn             # write the finished game as PGN
 scribe play --fen "<FEN>"              # start from a position
 scribe play --line                     # plain-text loop, no full-screen UI
 scribe play --no-pixel                 # text board instead of piece sprites
 ```
 
+You play White against level 4 by default. Type a move; the full-screen view
+submits it as soon as it is complete, and Enter submits immediately. Exact moves
+are accepted, inexact moves are accepted with a one-line correction, and rejected
+moves are explained instead of silently ignored. The board flips automatically
+when you play Black.
+
+**Free Play** is the coaching mode: the game continues after a mistake.
+
+**Score Sheet** is the three-strike mode. Every non-exact entry — a rejected
+move, a missing disambiguator, a fuzzy typo, or an accepted correction — costs
+one strike. A legal but non-canonical move is still played, in its canonical
+form, so the game keeps moving and exact rate stays strict. There are no hints
+and no takebacks. The third strike ends the game, and the result screen lists the
+moves that cost you.
+
+```sh
+scribe play --mode score-sheet --level 6
+```
+
 Use `--db PATH` to keep a separate history, for example when trying different
 levels or opening positions.
+
+### Sprint notation
+
+```sh
+scribe sprint
+```
+
+A 60-second run of sparse positions. Each position highlights one move; write its
+SAN. Exact answers score **100 + 10 per point of streak** (the bonus caps at
++100); a miss costs 50 points and resets the streak. The clock starts on your
+first key. Each run is recorded in a local top 5, and the result screen lists the
+misses with their canonical forms.
+
+Sprint needs no engine. The difficulty steps from single pieces, to captures, to
+checks and special moves, to disambiguation, and back down after a miss.
 
 ### Drill notation
 
@@ -150,25 +188,36 @@ sheet or scripting a batch of moves.
 
 ### TUI keys
 
+Menu: `↑`/`↓` select, `Enter` open, `?` help, `q` quit.
+
+In a game:
+
 | Key | Action |
 | --- | --- |
 | Enter | Submit the current input |
 | Type | Complete moves submit automatically |
-| `?` | Next hint (three levels) |
-| `u` | Take back your last move |
+| `?` | Next hint (Free Play only) |
+| `u` | Take back your last move (Free Play only) |
+| Esc | Pause menu: hint, takeback, flip board, resign, help, quit |
 | Up | Recall the previous input |
 | Page Up / Page Down | Scroll the move history |
 | Ctrl-U | Clear the input |
 | Ctrl-C / Ctrl-D | Quit |
 
-In `--line` mode, use `?` for a hint, `u` or `takeback` to undo, `help`, and
-`q` to quit. Ambiguous captures ask whether you meant the b-pawn before playing.
+In Sprint, `Enter` submits and `Esc` ends the run (with confirmation); its
+result screen offers another run (`Enter`) or home (`Esc`). After a game, the
+result screen offers a rematch (`Enter`), a new setup (`n`), home (`h`), quit
+(`q`), and — when this game logged a replayable mistake — error-replay drills
+(`d`). In `--line` mode, use `?` for a hint, `u` or `takeback` to undo, `help`,
+and `q` to quit. Ambiguous captures ask whether you meant the b-pawn before
+playing.
 
 ### Levels and tuning
 
-Levels run from 1 to 12, with level 4 as the default. The ladder is calibrated
-against a fixed reference; the measured results and the Stockfish settings for
-each rung are in [TUNING.md](TUNING.md).
+Levels run from 1 to 12, with level 4 as the default. Choose one with `←`/`→`
+on the game setup screen; the level stays fixed for that game and can be changed
+between games. The ladder is calibrated against a fixed reference; the measured
+results and the Stockfish settings for each rung are in [TUNING.md](TUNING.md).
 
 Maintainers can reproduce or recalibrate a rung:
 
@@ -185,8 +234,9 @@ Sessions and submissions are stored in a local SQLite database:
 - macOS: `~/Library/Application Support/chess-scribe/scribe.db`
 - Windows: `%AppData%\chess-scribe\scribe.db`
 
-Pass `--db PATH` to `play`, `drill`, or `progress` to use a different file. PGN
-export is opt-in with `--pgn PATH`; nothing leaves your machine.
+Sprint runs and their top-five scores are stored in the same database. Pass
+`--db PATH` to `play`, `sprint`, `drill`, or `progress` to use a different file.
+PGN export is opt-in with `--pgn PATH`; nothing leaves your machine.
 
 ## Development
 
@@ -209,6 +259,7 @@ The main packages:
 | `internal/tui/` | Full-screen UI, layout, and board renderers |
 | `internal/engine/` | Stockfish UCI adapter and level ladder |
 | `internal/drill/` | Drill generation and grading |
+| `internal/sprint/` | Sprint problem generation and scoring |
 | `internal/store/` | SQLite session log and progress queries |
 | `assets/` | Embedded piece artwork |
 

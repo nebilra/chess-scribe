@@ -61,7 +61,7 @@ func TestRenderProgressViewFillsTerminal(t *testing.T) {
 		"games completed", "2",
 		"CLASSES", "disambiguation", "piece letter", "chess errors",
 		"(not a notation problem)",
-		"q or Esc quits", "Trends compare the last 30 days with the 30 before.",
+		"q or Esc returns", "Trends compare the last 30 days with the 30 before.",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("progress screen does not contain %q", want)

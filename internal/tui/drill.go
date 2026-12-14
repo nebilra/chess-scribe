@@ -40,8 +40,8 @@ type drillCorrection struct {
 	hintLevel int
 }
 
-// Drill runs the full-screen drill loop. It returns the graded attempts so the
-// caller can print the same summary as line mode.
+// Drill runs the full-screen drill loop in its own session. Callers that
+// already own a session should use DrillScreen.
 func Drill(drills []drill.Drill, input *os.File, output io.Writer, noPixel bool, record DrillRecorder) ([]DrillAttempt, int, error) {
 	if len(drills) == 0 {
 		return nil, 0, errors.New("tui: no drills")
@@ -51,6 +51,19 @@ func Drill(drills []drill.Drill, input *os.File, output io.Writer, noPixel bool,
 		return nil, 1, err
 	}
 	defer func() { _ = session.Close() }()
+	return DrillScreen(session, drills, noPixel, record)
+}
+
+// DrillScreen runs the full-screen drill loop on an existing session. It
+// returns the graded attempts so the caller can print the same summary as
+// line mode.
+func DrillScreen(session *Session, drills []drill.Drill, noPixel bool, record DrillRecorder) ([]DrillAttempt, int, error) {
+	if len(drills) == 0 {
+		return nil, 0, errors.New("tui: no drills")
+	}
+	if session == nil {
+		return nil, 1, errors.New("tui: no session")
+	}
 
 	pixel := !noPixel && pixelCapable()
 	buffer := ""
@@ -136,7 +149,7 @@ func Drill(drills []drill.Drill, input *os.File, output io.Writer, noPixel bool,
 			pending = &drillCorrection{raw: raw, result: result, ms: ms, hintLevel: hintLevel}
 			buffer = ""
 			hintText = ""
-			message = "Did you mean " + current.SAN + "? [y/N]"
+			message = "Did you mean " + current.SAN + "? [y/n]"
 			messageStyle = styleAmber
 			return
 		}
@@ -188,10 +201,8 @@ func Drill(drills []drill.Drill, input *os.File, output io.Writer, noPixel bool,
 			return
 		}
 		if pending != nil {
-			if k.Code == KeyRune {
+			if k.Code == KeyRune && (k.Rune == 'y' || k.Rune == 'n') {
 				handleCorrection(k.Rune)
-			} else {
-				handleCorrection(0)
 			}
 			return
 		}
@@ -239,7 +250,7 @@ func Drill(drills []drill.Drill, input *os.File, output io.Writer, noPixel bool,
 
 	render := func() {
 		width, height := session.Size()
-		_, _ = io.WriteString(output, renderDrillView(drillViewState{
+		_, _ = io.WriteString(session.output, renderDrillView(drillViewState{
 			width:        width,
 			height:       height,
 			game:         currentGame,
@@ -258,10 +269,11 @@ func Drill(drills []drill.Drill, input *os.File, output io.Writer, noPixel bool,
 
 	for index = 0; index < len(drills) && !quit; index++ {
 		current = drills[index]
-		currentGame, err = game.New(current.FEN)
+		nextGame, err := game.New(current.FEN)
 		if err != nil {
 			return attempts, 1, fmt.Errorf("tui: drill %d: %w", index+1, err)
 		}
+		currentGame = nextGame
 		buffer = ""
 		message = ""
 		messageStyle = styleNone

@@ -60,11 +60,12 @@ func Build(p store.Progress) Report {
 	}
 }
 
-func classLabel(class san.ErrorClass) string {
+// ClassLabel is the display name for an error class.
+func ClassLabel(class san.ErrorClass) string {
 	switch class {
 	case san.ChessError:
 		return "chess errors"
-	case san.DisambiguationMissing:
+	case san.DisambiguationMissing, san.DisambiguationWrong:
 		return "disambiguation"
 	default:
 		return strings.ReplaceAll(string(class), "_", " ")
@@ -121,7 +122,7 @@ func classRows(cur, prev store.Metrics) []ClassRow {
 	}
 	rows := make([]ClassRow, 0, len(classes))
 	for class := range classes {
-		row := ClassRow{Label: classLabel(class), Count: cur.Classes[class], class: class}
+		row := ClassRow{Label: ClassLabel(class), Count: cur.Classes[class], class: class}
 		if class == san.ChessError {
 			row.Trend = "—"
 			row.Note = "(not a notation problem)"

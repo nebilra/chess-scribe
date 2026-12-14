@@ -1,6 +1,6 @@
 # Notate — Product Spec v0.1
 
-Status: draft · Nov 2026
+Status: draft · Nov 2026 · TUI modes updated Dec 2026
 Working name: **Notate** (undecided)
 
 ---

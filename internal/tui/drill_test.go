@@ -42,7 +42,7 @@ func TestRenderDrillViewAllKinds(t *testing.T) {
 				"DRILL · " + kindLabel(kind) + " · 1/10",
 				"highlighted",
 				"Answers submit",
-				"? hint", "Ctrl-C quits", "q is input, not quit",
+				"? hint", "Ctrl-C ends the drill", "q is input, not quit",
 			} {
 				if !strings.Contains(out, want) {
 					t.Errorf("drill screen does not contain %q", want)
@@ -64,7 +64,7 @@ func TestRenderDrillReview(t *testing.T) {
 		review: true, stats: drillStats{exact: 3, done: 3},
 	}))
 	for _, want := range []string{
-		"Answer: " + d.Target(),
+		"✓ " + d.Target(),
 		"next drill",
 		"exact 3 · inexact 0 · corrected 0 · rejected 0 · 3/10",
 	} {

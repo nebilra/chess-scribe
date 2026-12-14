@@ -4,15 +4,14 @@ package tui
 
 import (
 	"errors"
+	"fmt"
 	"io"
-	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/corentings/chess/v2"
-	"golang.org/x/term"
 
-	"github.com/patrix/chess-scribe/internal/board"
 	"github.com/patrix/chess-scribe/internal/complete"
 	"github.com/patrix/chess-scribe/internal/game"
 	"github.com/patrix/chess-scribe/internal/hint"
@@ -37,16 +36,65 @@ type Attempt struct {
 // Recorder persists one submission. A nil recorder disables logging.
 type Recorder func(Attempt) error
 
+const MaxStrikes = 3
+
 type engineResult struct {
 	move *chess.Move
 	err  error
 }
 
+// PlayConfig describes one game. The caller owns the game, engine, and store.
+type PlayConfig struct {
+	Mode           GameMode
+	Level          int
+	PlayerColor    chess.Color
+	NoPixel        bool
+	BestMove       EngineFunc
+	Record         Recorder
+	RecordTakeBack func(int) error
+}
+
+// PlayAction says where the game screen should return to.
+type PlayAction int
+
+const (
+	PlayFinished PlayAction = iota
+	PlayHome
+	PlayQuit
+)
+
+// GameStats is the in-game tally shown on the result screen.
+type GameStats struct {
+	Accepted   int
+	Exact      int
+	Errors     int
+	BestStreak int
+	Strikes    int
+	Hints      int
+}
+
+// Mistake is one typed entry with its canonical form, for the result review.
+type Mistake struct {
+	Typed   string
+	Correct string
+	Note    string
+}
+
+// PlayOutcome is returned when the game screen closes.
+type PlayOutcome struct {
+	Action   PlayAction
+	Reason   string
+	Result   string
+	Stats    GameStats
+	Flipped  bool
+	Mistakes []Mistake
+}
+
 type pendingChoice struct {
-	// yes is played for y, no for any other key. When noPlays is false the
-	// choice is a correction and no means the move is not played.
 	yes        san.Result
 	no         san.Result
+	logYes     san.Result
+	logNo      san.Result
 	noPlays    bool
 	typed      string
 	keystrokes int
@@ -56,51 +104,66 @@ type pendingChoice struct {
 	hintLevel  int
 }
 
-func Available(stdin io.Reader, stdout io.Writer) bool {
-	in, ok := stdin.(*os.File)
-	if !ok || !term.IsTerminal(int(in.Fd())) {
-		return false
-	}
-	out, ok := stdout.(*os.File)
-	if !ok || !term.IsTerminal(int(out.Fd())) {
-		return false
-	}
-	return true
-}
+type confirmKind int
 
-func Play(g *game.Game, input *os.File, output io.Writer, player chess.Color, level int, bestMove EngineFunc, record Recorder, recordTakeBack func(int) error, noPixel bool) (int, error) {
-	if g == nil {
-		return 1, errors.New("tui: no game")
-	}
-	session, err := OpenSession(input, output)
-	if err != nil {
-		return 1, err
-	}
-	defer func() { _ = session.Close() }()
+const (
+	confirmNone confirmKind = iota
+	confirmResign
+	confirmQuit
+)
 
-	pixel := !noPixel && pixelCapable()
+// Play runs one game on an already-open session and returns to the caller
+// instead of leaving the terminal.
+func Play(session *Session, g *game.Game, cfg PlayConfig) (PlayOutcome, error) {
+	if session == nil || g == nil {
+		return PlayOutcome{}, errors.New("tui: no session or game")
+	}
+	player := cfg.PlayerColor
+	if player != chess.Black {
+		player = chess.White
+	}
+	mode := cfg.Mode
+	if mode != ModeScoreSheet {
+		mode = ModeFreePlay
+	}
+
+	pixel := !cfg.NoPixel && pixelCapable()
+	flipped := player == chess.Black
 	buffer := ""
+	suffixGrace := false
 	message := ""
 	messageStyle := styleNone
 	engineText := ""
 	hintText := ""
 	var stats tally
+	var mistakes []Mistake
 	historyScroll := 0
 	historyAuto := true
 	var pastInputs []string
 	recallIndex := -1
 	var pending *pendingChoice
 	engineBusy := false
+	thinking := false
 	hintBusy := false
 	hintLevel := 0
+	hintsUsed := 0
 	var hintMove *chess.Move
 	hintSAN := ""
 	hintPly := -1
-	fatal := false
-	quit := false
+	strikes := 0
+	paused := false
+	pauseIndex := 0
+	confirm := confirmNone
+	finished := false
+	finishReason := ""
+	finishResult := ""
+	action := PlayFinished
+	var fatal error
 	engineCh := make(chan engineResult, 1)
 	hintCh := make(chan engineResult, 1)
 	engineMu := make(chan struct{}, 1)
+	keyCh := session.Keys()
+	settle := NewSettleTimer(complete.SettleDelay)
 
 	attemptStart := time.Now()
 	var firstKey time.Time
@@ -111,6 +174,7 @@ func Play(g *game.Game, input *os.File, output io.Writer, player chess.Color, le
 		firstKey = time.Time{}
 		keystrokes = 0
 		backspaces = 0
+		suffixGrace = false
 	}
 	captureStats := func() (int, int, int, int) {
 		msFirst := 0
@@ -120,10 +184,10 @@ func Play(g *game.Game, input *os.File, output io.Writer, player chess.Color, le
 		return keystrokes, backspaces, msFirst, int(time.Since(attemptStart).Milliseconds())
 	}
 	logAttempt := func(a Attempt) string {
-		if record == nil {
+		if cfg.Record == nil {
 			return ""
 		}
-		if err := record(a); err != nil {
+		if err := cfg.Record(a); err != nil {
 			return err.Error()
 		}
 		return ""
@@ -139,6 +203,19 @@ func Play(g *game.Game, input *os.File, output io.Writer, player chess.Color, le
 		hintText = ""
 		hintPly = -1
 	}
+	recordMistake := func(typed string, res san.Result) {
+		if typed == "" {
+			return
+		}
+		correct := res.CanonicalSAN
+		if correct == "" {
+			correct = res.Suggestion
+		}
+		mistakes = append(mistakes, Mistake{Typed: typed, Correct: correct, Note: res.Explanation})
+		if len(mistakes) > 30 {
+			mistakes = mistakes[len(mistakes)-30:]
+		}
+	}
 	rememberInput := func(input string) {
 		if input == "" {
 			return
@@ -151,65 +228,110 @@ func Play(g *game.Game, input *os.File, output io.Writer, player chess.Color, le
 		}
 		recallIndex = -1
 	}
-
-	keyCh := session.Keys()
-	settle := NewSettleTimer(complete.SettleDelay)
-
-	startEngine := func() {
-		if bestMove == nil {
-			fatal = true
-			setMessage("engine: not configured", styleRed)
+	finish := func(reason, result string) {
+		if finished {
 			return
 		}
-		if engineBusy {
+		finished = true
+		finishReason = reason
+		finishResult = result
+		settle.Stop()
+	}
+	strikeSuffix := func() string {
+		if mode != ModeScoreSheet {
+			return ""
+		}
+		return fmt.Sprintf(" · strike %d/%d", strikes, MaxStrikes)
+	}
+	pendingStrike := func() string {
+		if mode != ModeScoreSheet {
+			return ""
+		}
+		next := strikes + 1
+		if next > MaxStrikes {
+			next = MaxStrikes
+		}
+		text := fmt.Sprintf("strike %d/%d", next, MaxStrikes)
+		if next >= MaxStrikes {
+			text += " — this ends the game"
+		}
+		return text + " · "
+	}
+
+	startEngine := func() {
+		if cfg.BestMove == nil {
+			fatal = errors.New("engine: not configured")
+			return
+		}
+		if engineBusy || g.IsOver() || finished {
 			return
 		}
 		engineBusy = true
-		engineText = "engine thinking…"
+		thinking = true
 		pos := g.Position()
 		go func() {
 			engineMu <- struct{}{}
-			move, err := bestMove(pos)
+			move, err := cfg.BestMove(pos)
 			<-engineMu
 			engineCh <- engineResult{move: move, err: err}
 		}()
 	}
 
-	apply := func(res san.Result, typed string, keys, backs, msFirst, msTotal, hints int) {
+	// commit records one finalized attempt, applies the move when there is
+	// one, updates the tally and strikes, and starts the engine reply.
+	commit := func(apply san.Result, logged san.Result, declined bool, attempt *pendingChoice) {
 		logErr := logAttempt(Attempt{
-			Typed:      typed,
-			Result:     res,
-			Keystrokes: keys,
-			Backspaces: backs,
-			MSFirstKey: msFirst,
-			MSTotal:    msTotal,
-			HintLevel:  hints,
+			Typed:      attempt.typed,
+			Result:     logged,
+			Declined:   declined,
+			Keystrokes: attempt.keystrokes,
+			Backspaces: attempt.backspaces,
+			MSFirstKey: attempt.msFirstKey,
+			MSTotal:    attempt.msTotal,
+			HintLevel:  attempt.hintLevel,
 		})
 		resetAttempt()
-		if err := g.Apply(res); err != nil {
-			setMessage("apply: "+err.Error(), styleRed)
-			if logErr != "" {
-				message += " · log: " + logErr
-			}
-			return
+		stats.add(logged, declined)
+		if logged.Outcome != san.Exact {
+			recordMistake(attempt.typed, logged)
 		}
-		stats.add(res, false)
+		if mode == ModeScoreSheet && logged.Outcome != san.Exact {
+			strikes++
+		}
 		buffer = ""
 		engineText = ""
 		resetHints()
-		setMessage(verdict(res), verdictStyle(res))
+		historyAuto = true
+
+		if declined {
+			setMessage("Not played."+strikeSuffix(), styleDim)
+		} else {
+			if err := g.Apply(apply); err != nil {
+				fatal = fmt.Errorf("apply: %w", err)
+				return
+			}
+			setMessage(verdict(apply), verdictStyle(apply))
+			if mode == ModeScoreSheet && logged.Outcome != san.Exact {
+				message += strikeSuffix()
+			}
+		}
 		if logErr != "" {
 			message += " · log: " + logErr
 		}
-		historyAuto = true
+		if mode == ModeScoreSheet && strikes >= MaxStrikes {
+			finish("strikes", "loss")
+			return
+		}
 		if !g.IsOver() && g.Turn() != player {
 			startEngine()
+		} else if g.Turn() == player {
+			resetAttempt()
 		}
 	}
 
-	submit := func() {
+	submit := func(manual bool) {
 		settle.Stop()
-		if pending != nil || engineBusy || g.Turn() != player || g.IsOver() {
+		if pending != nil || engineBusy || g.Turn() != player || g.IsOver() || finished {
 			return
 		}
 		if buffer == "" {
@@ -227,7 +349,21 @@ func Play(g *game.Game, input *os.File, output io.Writer, player chess.Color, le
 			return
 		}
 		res := state.Result
+		if !manual && !suffixGrace && needsSuffixGrace(res, buffer) {
+			suffixGrace = true
+			settle.ResetAfter(400 * time.Millisecond)
+			return
+		}
+		suffixGrace = false
 		keys, backs, msFirst, msTotal := captureStats()
+		attempt := &pendingChoice{
+			typed:      buffer,
+			keystrokes: keys,
+			backspaces: backs,
+			msFirstKey: msFirst,
+			msTotal:    msTotal,
+			hintLevel:  hintLevel,
+		}
 		switch res.Outcome {
 		case san.Rejected:
 			logErr := logAttempt(Attempt{
@@ -241,43 +377,41 @@ func Play(g *game.Game, input *os.File, output io.Writer, player chess.Color, le
 			})
 			resetAttempt()
 			stats.add(res, false)
+			recordMistake(buffer, res)
+			if mode == ModeScoreSheet {
+				strikes++
+			}
 			buffer = ""
-			setMessage("✗ "+res.Explanation, styleRed)
+			setMessage("✗ "+res.Explanation+strikeSuffix(), styleRed)
 			if logErr != "" {
 				message += " · log: " + logErr
 			}
-		case san.Corrected:
-			pending = &pendingChoice{
-				yes:        res,
-				typed:      buffer,
-				keystrokes: keys,
-				backspaces: backs,
-				msFirstKey: msFirst,
-				msTotal:    msTotal,
-				hintLevel:  hintLevel,
+			if mode == ModeScoreSheet && strikes >= MaxStrikes {
+				finish("strikes", "loss")
 			}
+		case san.Corrected:
+			pending = attempt
+			pending.yes = res
+			pending.logYes = res
 			buffer = ""
-			setMessage("Did you mean "+res.Suggestion+"? [y/N]", styleAmber)
+			setMessage(pendingStrike()+"Did you mean "+res.Suggestion+"? [y/n]", styleAmber)
 		case san.Ambiguous:
 			if len(res.Alternatives) != 2 {
 				setMessage("✗ "+res.Explanation, styleRed)
 				return
 			}
-			pending = &pendingChoice{
-				yes:        res.Alternatives[0],
-				no:         res.Alternatives[1],
-				noPlays:    true,
-				typed:      buffer,
-				keystrokes: keys,
-				backspaces: backs,
-				msFirstKey: msFirst,
-				msTotal:    msTotal,
-				hintLevel:  hintLevel,
-			}
+			pending = attempt
+			pending.yes = res.Alternatives[0]
+			pending.no = res.Alternatives[1]
+			pending.logYes = ambiguityLog(res, pending.yes)
+			pending.logNo = ambiguityLog(res, pending.no)
+			pending.noPlays = true
 			buffer = ""
-			setMessage(res.Explanation, styleAmber)
+			explanation := strings.TrimSuffix(res.Explanation, " [y/N]")
+			setMessage(fmt.Sprintf("%s%s  y = %s · n = %s", pendingStrike(), explanation,
+				pending.yes.CanonicalSAN, pending.no.CanonicalSAN), styleAmber)
 		default:
-			apply(res, buffer, keys, backs, msFirst, msTotal, hintLevel)
+			commit(res, res, false, attempt)
 		}
 	}
 
@@ -294,40 +428,37 @@ func Play(g *game.Game, input *os.File, output io.Writer, player chess.Color, le
 		}
 	}
 
-	handlePending := func(b byte) {
-		if pending == nil {
+	handlePending := func(k Key) {
+		if pending == nil || k.Code != KeyRune {
+			return
+		}
+		// Only lower-case y/n. An upper-case N is a knight prefix, not an
+		// answer, and must not decline a correction by accident.
+		if k.Rune != 'y' && k.Rune != 'n' {
 			return
 		}
 		p := pending
 		pending = nil
-		if b == 'y' || b == 'Y' {
-			apply(p.yes, p.typed, p.keystrokes, p.backspaces, p.msFirstKey, p.msTotal, p.hintLevel)
+		if k.Rune == 'y' {
+			commit(p.yes, p.logYes, false, p)
 			return
 		}
 		if p.noPlays {
-			apply(p.no, p.typed, p.keystrokes, p.backspaces, p.msFirstKey, p.msTotal, p.hintLevel)
+			commit(p.no, p.logNo, false, p)
 			return
 		}
-		logErr := logAttempt(Attempt{
-			Typed:      p.typed,
-			Result:     p.yes,
-			Declined:   true,
-			Keystrokes: p.keystrokes,
-			Backspaces: p.backspaces,
-			MSFirstKey: p.msFirstKey,
-			MSTotal:    p.msTotal,
-			HintLevel:  p.hintLevel,
-		})
-		resetAttempt()
-		stats.add(p.yes, true)
-		setMessage("Not played.", styleDim)
-		if logErr != "" {
-			message += " · log: " + logErr
-		}
+		commit(san.Result{}, p.logYes, true, p)
 	}
 
 	askHint := func() {
+		if mode == ModeScoreSheet {
+			setMessage("No hints in Score Sheet — write the move yourself.", styleDim)
+			return
+		}
 		if hintBusy {
+			return
+		}
+		if engineBusy || g.Turn() != player || g.IsOver() {
 			return
 		}
 		if hintLevel >= hint.Levels {
@@ -335,7 +466,7 @@ func Play(g *game.Game, input *os.File, output io.Writer, player chess.Color, le
 			return
 		}
 		if hintMove == nil {
-			if bestMove == nil {
+			if cfg.BestMove == nil {
 				hintText = "hint: engine not configured"
 				return
 			}
@@ -345,20 +476,26 @@ func Play(g *game.Game, input *os.File, output io.Writer, player chess.Color, le
 			pos := g.Position()
 			go func() {
 				engineMu <- struct{}{}
-				move, err := bestMove(pos)
+				move, err := cfg.BestMove(pos)
 				<-engineMu
 				hintCh <- engineResult{move: move, err: err}
 			}()
 			return
 		}
 		hintLevel++
+		hintsUsed++
+		stats.Streak = 0
 		if text, ok := hint.Move(g.Position(), hintMove, hintSAN, hintLevel); ok {
 			hintText = text
 		}
 	}
 
 	takeBack := func() {
-		if pending != nil || engineBusy || g.Turn() != player || g.IsOver() {
+		if mode == ModeScoreSheet {
+			setMessage("No takebacks in Score Sheet.", styleDim)
+			return
+		}
+		if pending != nil || engineBusy || g.Turn() != player || g.IsOver() || finished {
 			return
 		}
 		ply := g.Position().Ply()
@@ -368,8 +505,8 @@ func Play(g *game.Game, input *os.File, output io.Writer, player chess.Color, le
 			return
 		}
 		var logErr string
-		if recordTakeBack != nil {
-			if err := recordTakeBack(ply); err != nil {
+		if cfg.RecordTakeBack != nil {
+			if err := cfg.RecordTakeBack(ply); err != nil {
 				logErr = err.Error()
 			}
 		}
@@ -377,6 +514,7 @@ func Play(g *game.Game, input *os.File, output io.Writer, player chess.Color, le
 		engineText = ""
 		resetHints()
 		resetAttempt()
+		stats.Streak = 0
 		historyAuto = true
 		if removed == 1 {
 			setMessage("Takeback — 1 ply.", styleCyan)
@@ -398,6 +536,7 @@ func Play(g *game.Game, input *os.File, output io.Writer, player chess.Color, le
 			recallIndex--
 		}
 		buffer = pastInputs[recallIndex]
+		suffixGrace = false
 		setMessage("", styleNone)
 		reanalyze()
 	}
@@ -422,21 +561,125 @@ func Play(g *game.Game, input *os.File, output io.Writer, player chess.Color, le
 		historyAuto = offset >= maxScroll
 	}
 
-	handleKey := func(k Key) {
-		switch k.Code {
-		case KeyCtrlC, KeyCtrlD:
-			quit = true
-			return
+	pauseOptions := func() []pauseOption {
+		options := []pauseOption{
+			{Label: "Resume", Enabled: true},
 		}
-		if pending != nil {
-			if k.Code == KeyRune {
-				handlePending(byte(k.Rune))
-			} else {
-				handlePending(0)
+		if mode == ModeFreePlay {
+			options = append(options, pauseOption{
+				Label:   "Hint",
+				Enabled: !hintBusy && !engineBusy && g.Turn() == player && cfg.BestMove != nil && hintLevel < hint.Levels,
+			})
+			options = append(options, pauseOption{
+				Label:   "Take back",
+				Enabled: !engineBusy && g.Turn() == player && len(g.History()) > 0,
+			})
+		}
+		options = append(options,
+			pauseOption{Label: "Flip board", Enabled: true},
+			pauseOption{Label: "Resign", Enabled: true, Danger: true},
+			pauseOption{Label: "Help", Enabled: true},
+			pauseOption{Label: "Quit to menu", Enabled: true, Danger: true},
+		)
+		return options
+	}
+
+	openPause := func() {
+		paused = true
+		pauseIndex = 0
+		confirm = confirmNone
+		settle.Stop()
+	}
+
+	closePause := func() {
+		paused = false
+		confirm = confirmNone
+		if buffer != "" {
+			reanalyze()
+		}
+	}
+
+	handlePause := func(k Key) {
+		if confirm != confirmNone {
+			switch {
+			case k.Code == KeyRune && (k.Rune == 'y' || k.Rune == 'Y'):
+				switch confirm {
+				case confirmResign:
+					finish("resigned", "loss")
+				case confirmQuit:
+					action = PlayHome
+				}
+			case k.Code == KeyEsc || (k.Code == KeyRune && (k.Rune == 'n' || k.Rune == 'N')):
+				confirm = confirmNone
+				paused = true
 			}
 			return
 		}
+		options := pauseOptions()
 		switch k.Code {
+		case KeyEsc:
+			closePause()
+			return
+		case KeyUp:
+			pauseIndex--
+		case KeyDown:
+			pauseIndex++
+		case KeyEnter:
+			if pauseIndex < 0 || pauseIndex >= len(options) || !options[pauseIndex].Enabled {
+				return
+			}
+			label := options[pauseIndex].Label
+			switch label {
+			case "Resume":
+				closePause()
+			case "Hint":
+				closePause()
+				askHint()
+			case "Take back":
+				closePause()
+				takeBack()
+			case "Flip board":
+				flipped = !flipped
+				closePause()
+			case "Resign":
+				confirm = confirmResign
+			case "Help":
+				paused = false
+				_ = Help(session)
+				paused = true
+			case "Quit to menu":
+				confirm = confirmQuit
+			}
+			return
+		default:
+			return
+		}
+		if pauseIndex < 0 {
+			pauseIndex = 0
+		}
+		if pauseIndex >= len(options) {
+			pauseIndex = len(options) - 1
+		}
+	}
+
+	handleKey := func(k Key) {
+		switch k.Code {
+		case KeyCtrlC, KeyCtrlD:
+			action = PlayQuit
+			return
+		}
+		if paused || confirm != confirmNone {
+			handlePause(k)
+			return
+		}
+		if pending != nil {
+			handlePending(k)
+			return
+		}
+		switch k.Code {
+		case KeyEsc:
+			openPause()
+			return
 		case KeyPageUp:
 			scrollHistory(-historyPage(session))
 			return
@@ -449,26 +692,28 @@ func Play(g *game.Game, input *os.File, output io.Writer, player chess.Color, le
 			}
 			return
 		case KeyEnter:
-			submit()
+			submit(true)
 			return
 		case KeyBackspace:
-			if g.Turn() != player || engineBusy || g.IsOver() {
+			if g.Turn() != player || engineBusy || g.IsOver() || finished {
 				return
 			}
 			if len(buffer) > 0 {
 				buffer = buffer[:len(buffer)-1]
 				backspaces++
 			}
+			suffixGrace = false
 			recallIndex = -1
 			setMessage("", styleNone)
 			reanalyze()
 			return
 		case KeyCtrlU:
-			if g.Turn() != player || engineBusy || g.IsOver() {
+			if g.Turn() != player || engineBusy || g.IsOver() || finished {
 				return
 			}
 			backspaces += len(buffer)
 			buffer = ""
+			suffixGrace = false
 			recallIndex = -1
 			settle.Stop()
 			setMessage("", styleNone)
@@ -478,14 +723,14 @@ func Play(g *game.Game, input *os.File, output io.Writer, player chess.Color, le
 			return
 		}
 
-		if engineBusy || g.Turn() != player || g.IsOver() {
+		if engineBusy || g.Turn() != player || g.IsOver() || finished {
 			return
 		}
-		if buffer == "" && k.Rune == '?' {
+		if k.Rune == '?' {
 			askHint()
 			return
 		}
-		if buffer == "" && k.Rune == 'u' {
+		if k.Rune == 'u' {
 			takeBack()
 			return
 		}
@@ -497,6 +742,7 @@ func Play(g *game.Game, input *os.File, output io.Writer, player chess.Color, le
 		}
 		keystrokes++
 		buffer += string(k.Rune)
+		suffixGrace = false
 		recallIndex = -1
 		setMessage("", styleNone)
 		reanalyze()
@@ -504,12 +750,36 @@ func Play(g *game.Game, input *os.File, output io.Writer, player chess.Color, le
 
 	render := func() {
 		w, h := session.Size()
-		_, _ = io.WriteString(output, renderView(viewState{
+		var pause *pauseView
+		switch {
+		case confirm == confirmResign:
+			pause = &pauseView{
+				Title:  "RESIGN",
+				Prompt: "Resign this game?\nIt counts as a loss. [y/N]",
+			}
+		case confirm == confirmQuit:
+			pause = &pauseView{
+				Title:  "QUIT GAME",
+				Prompt: "Quit to the menu?\nThis game will be abandoned. [y/N]",
+			}
+		case paused:
+			pause = &pauseView{
+				Title:   "PAUSED",
+				Options: pauseOptions(),
+				Index:   pauseIndex,
+			}
+		}
+		_, _ = io.WriteString(session.output, renderView(viewState{
 			width:         w,
 			height:        h,
 			game:          g,
-			level:         level,
+			mode:          mode,
+			level:         cfg.Level,
 			pixel:         pixel,
+			flipped:       flipped,
+			thinking:      thinking,
+			strikes:       strikes,
+			maxStrikes:    maxStrikes(mode),
 			buffer:        buffer,
 			message:       message,
 			messageStyle:  messageStyle,
@@ -518,35 +788,8 @@ func Play(g *game.Game, input *os.File, output io.Writer, player chess.Color, le
 			stats:         stats,
 			historyScroll: historyScroll,
 			historyAuto:   historyAuto,
+			pause:         pause,
 		}))
-	}
-
-	renderFinal := func() {
-		var b []byte
-		b = append(b, clearScreenSeq...)
-		b = append(b, crlf(board.ASCII(g.Position()))...)
-		switch g.Status() {
-		case chess.Checkmate:
-			winner := "Black"
-			if g.Turn() == chess.Black {
-				winner = "White"
-			}
-			b = append(b, []byte("Checkmate — "+winner+" wins.\r\n")...)
-		case chess.Stalemate:
-			b = append(b, []byte("Stalemate — draw.\r\n")...)
-		default:
-			b = append(b, []byte("Draw.\r\n")...)
-		}
-		if history := g.History(); len(history) > 0 {
-			b = append(b, []byte("\r\n")...)
-			b = append(b, crlf(board.History(history))...)
-			b = append(b, []byte("\r\n")...)
-		}
-		_, _ = output.Write(b)
-	}
-
-	renderError := func() {
-		_, _ = io.WriteString(output, clearScreenSeq+crlf(board.ASCII(g.Position()))+"\r\n"+crlf(message)+"\r\n")
 	}
 
 	if g.Turn() != player {
@@ -556,35 +799,30 @@ func Play(g *game.Game, input *os.File, output io.Writer, player chess.Color, le
 	}
 	render()
 
-	for !quit && !fatal && !g.IsOver() {
+	for !finished && fatal == nil && action == PlayFinished && !g.IsOver() {
 		select {
 		case k, ok := <-keyCh:
 			if !ok {
-				quit = true
+				action = PlayQuit
 				continue
 			}
 			handleKey(k)
 		case <-settle.C():
-			submit()
+			submit(false)
 		case r := <-engineCh:
 			engineBusy = false
+			thinking = false
 			if r.err != nil {
-				fatal = true
-				setMessage("engine: "+r.err.Error(), styleRed)
-				engineText = ""
+				fatal = fmt.Errorf("engine: %w", r.err)
 				continue
 			}
 			if r.move == nil {
-				fatal = true
-				setMessage("engine: no move", styleRed)
-				engineText = ""
+				fatal = errors.New("engine: no move")
 				continue
 			}
 			res, err := g.ApplyMove(r.move)
 			if err != nil {
-				fatal = true
-				setMessage("engine: "+err.Error(), styleRed)
-				engineText = ""
+				fatal = fmt.Errorf("engine: %w", err)
 				continue
 			}
 			buffer = ""
@@ -603,6 +841,8 @@ func Play(g *game.Game, input *os.File, output io.Writer, player chess.Color, le
 				hintMove = r.move
 				hintSAN = (chess.AlgebraicNotation{}).Encode(g.Position(), r.move)
 				hintLevel = 1
+				hintsUsed++
+				stats.Streak = 0
 				hintText = ""
 				if text, ok := hint.Move(g.Position(), hintMove, hintSAN, hintLevel); ok {
 					hintText = text
@@ -610,38 +850,102 @@ func Play(g *game.Game, input *os.File, output io.Writer, player chess.Color, le
 			}
 		case <-session.Resizes():
 		}
-		if !quit && !fatal && !g.IsOver() {
+		if !finished && fatal == nil && action == PlayFinished && !g.IsOver() {
 			render()
 		}
 	}
 
 	settle.Stop()
-	if fatal {
-		_ = session.Close()
-		renderError()
-		return 1, nil
+	engineMu <- struct{}{}
+	<-engineMu
+
+	if pending != nil && action != PlayFinished {
+		p := pending
+		pending = nil
+		_ = logAttempt(Attempt{
+			Typed:      p.typed,
+			Result:     p.logYes,
+			Declined:   true,
+			Keystrokes: p.keystrokes,
+			Backspaces: p.backspaces,
+			MSFirstKey: p.msFirstKey,
+			MSTotal:    p.msTotal,
+			HintLevel:  p.hintLevel,
+		})
+		resetAttempt()
 	}
-	if quit {
-		if pending != nil {
-			p := pending
-			pending = nil
-			_ = logAttempt(Attempt{
-				Typed:      p.typed,
-				Result:     p.yes,
-				Declined:   true,
-				Keystrokes: p.keystrokes,
-				Backspaces: p.backspaces,
-				MSFirstKey: p.msFirstKey,
-				MSTotal:    p.msTotal,
-				HintLevel:  p.hintLevel,
-			})
-			resetAttempt()
-		}
-		return 0, nil
+
+	statsOut := GameStats{
+		Accepted:   stats.Accepted,
+		Exact:      stats.Exact,
+		Errors:     stats.Errors,
+		BestStreak: stats.BestStreak,
+		Strikes:    strikes,
+		Hints:      hintsUsed,
 	}
-	_ = session.Close()
-	renderFinal()
-	return 0, nil
+	outcome := PlayOutcome{Action: action, Stats: statsOut, Flipped: flipped, Mistakes: mistakes}
+	if action != PlayFinished {
+		outcome.Reason = "abandoned"
+		outcome.Result = "abandoned"
+		return outcome, fatal
+	}
+	if fatal != nil {
+		return outcome, fatal
+	}
+
+	if finished {
+		outcome.Reason = finishReason
+		outcome.Result = finishResult
+		return outcome, nil
+	}
+
+	outcome.Reason = boardResultReason(g)
+	outcome.Result = boardResult(g, player)
+	return outcome, nil
+}
+
+func maxStrikes(mode GameMode) int {
+	if mode == ModeScoreSheet {
+		return MaxStrikes
+	}
+	return 0
+}
+
+func ambiguityLog(original, chosen san.Result) san.Result {
+	logged := original
+	logged.Outcome = san.Inexact
+	logged.Move = chosen.Move
+	logged.CanonicalSAN = chosen.CanonicalSAN
+	logged.Suggestion = chosen.CanonicalSAN
+	if logged.Class == "" {
+		logged.Class = san.DisambiguationMissing
+	}
+	return logged
+}
+
+func boardResultReason(g *game.Game) string {
+	switch g.Status() {
+	case chess.Checkmate:
+		return "checkmate"
+	case chess.Stalemate:
+		return "stalemate"
+	default:
+		return "draw"
+	}
+}
+
+func boardResult(g *game.Game, player chess.Color) string {
+	if g.Status() != chess.Checkmate {
+		return "draw"
+	}
+	winner := chess.White
+	if g.Turn() == chess.White {
+		winner = chess.Black
+	}
+	if winner == player {
+		return "win"
+	}
+	return "loss"
 }
 
 func historyPage(session *Session) int {
@@ -652,6 +956,21 @@ func historyPage(session *Session) int {
 		return 1
 	}
 	return page
+}
+
+// needsSuffixGrace holds back an automatic submission when the typed move is
+// valid but only differs from its canonical form by a check or mate suffix.
+// Without it, typing Qg7 can submit before the player reaches #.
+func needsSuffixGrace(res san.Result, buffer string) bool {
+	if res.Outcome != san.Inexact {
+		return false
+	}
+	typed := san.Normalize(buffer)
+	if typed == "" || !strings.HasPrefix(res.CanonicalSAN, typed) {
+		return false
+	}
+	rest := strings.TrimPrefix(res.CanonicalSAN, typed)
+	return rest == "+" || rest == "#"
 }
 
 func verdict(res san.Result) string {

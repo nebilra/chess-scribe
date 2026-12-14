@@ -51,12 +51,14 @@ func drawBoard(c *canvas, l layout, v viewState, state boardState, header string
 	}
 	x := l.board.x + 2
 	limit := l.board.w - 2
-	c.textN(x, l.board.y, limit, header, styleHeader)
-	switch state.check {
-	case board.Check:
-		c.textN(x+utf8.RuneCountInString(header), l.board.y, limit, " · CHECK", styleRed)
-	case board.Checkmate:
-		c.textN(x+utf8.RuneCountInString(header), l.board.y, limit, " · CHECKMATE", styleRed)
+	if header != "" {
+		c.textN(x, l.board.y, limit, header, styleHeader)
+		switch state.check {
+		case board.Check:
+			c.textN(x+utf8.RuneCountInString(header), l.board.y, limit, " · CHECK", styleRed)
+		case board.Checkmate:
+			c.textN(x+utf8.RuneCountInString(header), l.board.y, limit, " · CHECKMATE", styleRed)
+		}
 	}
 
 	if v.pixel && drawGraphicsBoard(c, l, v, state) {
@@ -73,7 +75,7 @@ func drawTextBoard(c *canvas, l layout, v viewState, state boardState) {
 	areaX := l.board.x + rackW
 	areaW := l.board.w - rackW
 
-	lines := strings.Split(strings.Trim(board.ASCII(v.game.Position()), "\n"), "\n")
+	lines := strings.Split(strings.Trim(board.ASCIIOriented(v.game.Position(), v.flipped), "\n"), "\n")
 	x := areaX + (areaW-20)/2
 	if x < areaX {
 		x = areaX
@@ -90,7 +92,13 @@ func drawTextBoard(c *canvas, l layout, v viewState, state boardState) {
 		}
 		c.set(x, y+i, rune(line[0]), styleDim)
 		for file := 0; file < 8; file++ {
-			square := chess.NewSquare(chess.File(file), chess.Rank(7-(i-1)))
+			squareFile := file
+			squareRank := 7 - (i - 1)
+			if v.flipped {
+				squareFile = 7 - file
+				squareRank = i - 1
+			}
+			square := chess.NewSquare(chess.File(squareFile), chess.Rank(squareRank))
 			s := styleNone
 			if square == state.king && state.check != board.NoCheck {
 				s = styleCheck

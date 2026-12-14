@@ -10,7 +10,7 @@ const startFEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
 
 func TestRunAccepted(t *testing.T) {
 	var stdout, stderr bytes.Buffer
-	code := run([]string{"--fen", startFEN, "e4"}, &stdout, &stderr)
+	code := run([]string{"--fen", startFEN, "e4"}, strings.NewReader(""), &stdout, &stderr)
 	if code != 0 {
 		t.Fatalf("exit code = %d, want 0 (stderr %q)", code, stderr.String())
 	}
@@ -25,7 +25,7 @@ func TestRunAccepted(t *testing.T) {
 
 func TestRunInexact(t *testing.T) {
 	var stdout, stderr bytes.Buffer
-	code := run([]string{"--fen", startFEN, "e2e4"}, &stdout, &stderr)
+	code := run([]string{"--fen", startFEN, "e2e4"}, strings.NewReader(""), &stdout, &stderr)
 	if code != 0 {
 		t.Fatalf("exit code = %d, want 0 (stderr %q)", code, stderr.String())
 	}
@@ -49,7 +49,7 @@ func TestRunInexact(t *testing.T) {
 
 func TestRunCorrected(t *testing.T) {
 	var stdout, stderr bytes.Buffer
-	code := run([]string{"--fen", startFEN, "Nf4"}, &stdout, &stderr)
+	code := run([]string{"--fen", startFEN, "Nf4"}, strings.NewReader(""), &stdout, &stderr)
 	if code != 0 {
 		t.Fatalf("exit code = %d, want 0 (stderr %q)", code, stderr.String())
 	}
@@ -70,7 +70,7 @@ func TestRunCorrected(t *testing.T) {
 
 func TestRunRejected(t *testing.T) {
 	var stdout, stderr bytes.Buffer
-	code := run([]string{"--fen", startFEN, "hello"}, &stdout, &stderr)
+	code := run([]string{"--fen", startFEN, "hello"}, strings.NewReader(""), &stdout, &stderr)
 	if code != 1 {
 		t.Fatalf("exit code = %d, want 1", code)
 	}
@@ -82,7 +82,7 @@ func TestRunRejected(t *testing.T) {
 
 func TestRunInvalidFEN(t *testing.T) {
 	var stdout, stderr bytes.Buffer
-	code := run([]string{"--fen", "not a fen", "e4"}, &stdout, &stderr)
+	code := run([]string{"--fen", "not a fen", "e4"}, strings.NewReader(""), &stdout, &stderr)
 	if code != 2 {
 		t.Fatalf("exit code = %d, want 2", code)
 	}
@@ -96,7 +96,7 @@ func TestRunInvalidFEN(t *testing.T) {
 
 func TestRunMissingInput(t *testing.T) {
 	var stdout, stderr bytes.Buffer
-	code := run([]string{"--fen", startFEN}, &stdout, &stderr)
+	code := run([]string{"--fen", startFEN}, strings.NewReader(""), &stdout, &stderr)
 	if code != 2 {
 		t.Fatalf("exit code = %d, want 2", code)
 	}
@@ -105,5 +105,32 @@ func TestRunMissingInput(t *testing.T) {
 	}
 	if !strings.Contains(stderr.String(), "usage:") {
 		t.Fatalf("stderr = %q", stderr.String())
+	}
+}
+
+func TestRunNoArgsPrintsUsage(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := run(nil, strings.NewReader(""), &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0", code)
+	}
+	if !strings.Contains(stdout.String(), "scribe") || !strings.Contains(stdout.String(), "scribe play") {
+		t.Fatalf("usage missing commands:\n%s", stdout.String())
+	}
+}
+
+func TestParseMode(t *testing.T) {
+	cases := map[string]bool{
+		"free":        true,
+		"free-play":   true,
+		"score-sheet": true,
+		"sheet":       true,
+		"strict":      true,
+		"nonsense":    false,
+	}
+	for value, want := range cases {
+		if _, ok := parseMode(value); ok != want {
+			t.Errorf("parseMode(%q) ok = %v, want %v", value, ok, want)
+		}
 	}
 }

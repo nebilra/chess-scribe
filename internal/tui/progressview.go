@@ -48,7 +48,7 @@ func renderProgressView(v progressViewState) string {
 	drawProgressClasses(c, v)
 
 	c.textN(1, l.statusY, v.width-2, "Read-only report · values come from the submission log.", styleDim)
-	c.text(1, l.help1Y, "↑/↓ scroll classes · q or Esc quits", styleDim)
+	c.text(1, l.help1Y, "↑/↓ scroll classes · q or Esc returns", styleDim)
 	c.text(1, l.help2Y, "Trends compare the last 30 days with the 30 before.", styleDim)
 	return c.String()
 }

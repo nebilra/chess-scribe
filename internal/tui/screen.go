@@ -272,33 +272,81 @@ func historyWindow(totalRows, visible, offset int, auto bool) (int, int) {
 	return offset, maxScroll
 }
 
+// GameMode selects the rules shown and enforced by the game screen.
+type GameMode int
+
+const (
+	ModeFreePlay GameMode = iota
+	ModeScoreSheet
+)
+
+func (m GameMode) Label() string {
+	if m == ModeScoreSheet {
+		return "SCORE SHEET"
+	}
+	return "FREE PLAY"
+}
+
 type tally struct {
-	Accepted int
-	Exact    int
-	Errors   int
+	Accepted   int
+	Exact      int
+	Errors     int
+	Streak     int
+	BestStreak int
 }
 
 // add mirrors the session summary: accepted means the move was played, exact
 // is its own count, and errors are every non-exact outcome including rejected
-// and declined submissions.
+// and declined submissions. Only consecutive exact moves build a streak.
 func (t *tally) add(res san.Result, declined bool) {
 	switch {
 	case declined || res.Outcome == san.Rejected:
 		t.Errors++
+		t.Streak = 0
 	case res.Outcome == san.Exact:
 		t.Accepted++
 		t.Exact++
+		t.Streak++
+		if t.Streak > t.BestStreak {
+			t.BestStreak = t.Streak
+		}
 	default:
 		t.Accepted++
 		t.Errors++
+		t.Streak = 0
 	}
+}
+
+func (t tally) ExactRate() float64 {
+	if t.Accepted == 0 {
+		return 0
+	}
+	return float64(t.Exact) / float64(t.Accepted)
+}
+
+type pauseOption struct {
+	Label   string
+	Enabled bool
+	Danger  bool
+}
+
+type pauseView struct {
+	Title   string
+	Options []pauseOption
+	Index   int
+	Prompt  string
 }
 
 type viewState struct {
 	width, height int
 	game          *game.Game
+	mode          GameMode
 	level         int
 	pixel         bool
+	flipped       bool
+	thinking      bool
+	strikes       int
+	maxStrikes    int
 	buffer        string
 	placeholder   string
 	message       string
@@ -308,6 +356,7 @@ type viewState struct {
 	stats         tally
 	historyScroll int
 	historyAuto   bool
+	pause         *pauseView
 }
 
 func renderView(v viewState) string {
@@ -322,14 +371,17 @@ func renderView(v viewState) string {
 	state := analyzeBoard(v.game)
 	header := ""
 	if v.game != nil {
-		header = fmt.Sprintf("PLAY · level %d · %s to move", v.level, v.game.Turn().Name())
+		header = fmt.Sprintf("%s · L%d · %s to move", v.mode.Label(), v.level, v.game.Turn().Name())
 	}
 	drawBoard(c, l, v, state, header)
 	drawDivider(c, l)
 	drawHistory(c, l, v)
 	drawInput(c, l, v)
 	drawStatus(c, l, v)
-	drawHelp(c, l)
+	drawHelp(c, l, v)
+	if v.pause != nil {
+		drawPause(c, v)
+	}
 	return c.String()
 }
 
@@ -433,19 +485,12 @@ func drawInput(c *canvas, l layout, v viewState) {
 	} else if v.buffer != "" {
 		c.textN(innerX, row, innerW, "> "+v.buffer, styleCyan)
 		row++
-	}
-
-	if v.message != "" {
-		for _, line := range wrapText(v.message, innerW) {
-			if row >= limit {
-				break
-			}
-			c.textN(innerX, row, innerW, line, v.messageStyle)
-			row++
-		}
-	} else if v.buffer == "" {
+	} else {
 		placeholder := v.placeholder
-		if placeholder == "" {
+		switch {
+		case v.thinking:
+			placeholder = "Stockfish is thinking…"
+		case placeholder == "":
 			placeholder = "Type a SAN move."
 		}
 		c.textN(innerX, row, innerW, placeholder, styleDim)
@@ -494,12 +539,117 @@ func wrapText(text string, width int) []string {
 }
 
 func drawStatus(c *canvas, l layout, v viewState) {
-	c.text(1, l.statusY, fmt.Sprintf("accepted %d · exact %d · errors %d", v.stats.Accepted, v.stats.Exact, v.stats.Errors), styleDim)
+	if v.message != "" {
+		c.textN(1, l.statusY, v.width-2, v.message, v.messageStyle)
+	}
 }
 
-func drawHelp(c *canvas, l layout) {
-	c.text(1, l.help1Y, "? hint · u takeback · ↑ recall · PgUp/PgDn history", styleDim)
-	c.text(1, l.help2Y, "Enter submit · Ctrl-C quits · q is a queen move, not quit", styleDim)
+func drawHelp(c *canvas, l layout, v viewState) {
+	stats := fmt.Sprintf("%d played", v.stats.Accepted)
+	if v.stats.Accepted > 0 {
+		stats += fmt.Sprintf(" · %.0f%% exact", v.stats.ExactRate()*100)
+	}
+	if v.maxStrikes > 0 {
+		stats = fmt.Sprintf("strikes %d/%d · %s", v.strikes, v.maxStrikes, stats)
+	} else {
+		if v.stats.Errors > 0 {
+			stats += fmt.Sprintf(" · %d %s", v.stats.Errors, plural(v.stats.Errors, "error", "errors"))
+		}
+		stats += fmt.Sprintf(" · streak %d", v.stats.Streak)
+	}
+
+	keys := "Enter · ? hint · u undo · Esc menu"
+	if v.maxStrikes > 0 {
+		keys = "Enter · Esc menu"
+	}
+	if v.thinking {
+		keys = "Esc menu"
+	}
+
+	c.textN(1, l.help1Y, v.width-2, stats, styleDim)
+	keysWidth := len([]rune(keys))
+	statsWidth := len([]rune(stats))
+	if x := v.width - 1 - keysWidth; x > statsWidth+3 {
+		c.text(x, l.help1Y, keys, styleDim)
+	}
+
+	second := "Esc menu · PgUp/PgDn history · ↑ recall · Ctrl-C quit"
+	if v.maxStrikes > 0 {
+		second = "Esc menu · PgUp/PgDn history · Ctrl-C quit"
+	}
+	c.textN(1, l.help2Y, v.width-2, second, styleDim)
+}
+
+func drawPause(c *canvas, v viewState) {
+	p := v.pause
+	if p == nil {
+		return
+	}
+	width := len([]rune(p.Title)) + 6
+	for _, option := range p.Options {
+		if n := len([]rune(option.Label)) + 8; n > width {
+			width = n
+		}
+	}
+	for _, line := range strings.Split(p.Prompt, "\n") {
+		if n := len([]rune(line)) + 6; n > width {
+			width = n
+		}
+	}
+	if width > c.w-4 {
+		width = c.w - 4
+	}
+	if width < 24 {
+		width = 24
+	}
+	height := len(p.Options) + 4
+	if p.Prompt != "" {
+		height = 6
+	}
+	if height > c.h-4 {
+		height = c.h - 4
+	}
+	x := (c.w - width) / 2
+	y := (c.h - height) / 2
+	c.box(x, y, width, height, styleBold)
+	for row := y + 1; row < y+height-1; row++ {
+		for col := x + 1; col < x+width-1; col++ {
+			c.set(col, row, ' ', styleNone)
+		}
+	}
+	c.textN(x+2, y, width-4, " "+p.Title+" ", styleHeader)
+
+	if p.Prompt != "" {
+		row := y + 2
+		for _, line := range wrapText(p.Prompt, width-4) {
+			if row >= y+height-1 {
+				break
+			}
+			c.textN(x+2, row, width-4, line, styleNone)
+			row++
+		}
+		return
+	}
+
+	for i, option := range p.Options {
+		row := y + 1 + i
+		if row >= y+height-1 {
+			break
+		}
+		marker := "  "
+		s := styleNone
+		if i == p.Index {
+			marker = "▸ "
+			s = styleHighlight
+		}
+		if !option.Enabled {
+			s = styleDim
+		}
+		if option.Danger && i == p.Index {
+			s = styleRed
+		}
+		c.textN(x+1, row, width-2, marker+option.Label, s)
+	}
 }
 
 // glyphWidth is the width of a run of 3x5 glyphs with one blank column
@@ -577,8 +727,17 @@ var glyphs = map[rune][5]string{
 	'9': {".#.", "#.#", ".##", "..#", "##."},
 	'=': {"...", "###", "...", "###", "..."},
 	'+': {"...", ".#.", "###", ".#.", "..."},
+	':': {"...", ".#.", "...", ".#.", "..."},
+	',': {"...", "...", "...", ".#.", "#.."},
 	'#': {"#.#", "###", "#.#", "###", "#.#"},
 	'-': {"...", "...", "###", "...", "..."},
+}
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
 }
 
 func verdictStyle(res san.Result) style {
