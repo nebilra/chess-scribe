@@ -188,3 +188,48 @@ func TestParseKind(t *testing.T) {
 		t.Fatal("ParseKind accepted an unknown kind")
 	}
 }
+
+func TestReadingDrills(t *testing.T) {
+	if kind, ok := ParseKind("reading"); !ok || kind != Reading {
+		t.Fatalf("ParseKind(reading) = %v, %v", kind, ok)
+	}
+	drills, err := Generate(Reading, rand.New(rand.NewSource(11)), 8, nil)
+	if err != nil {
+		t.Fatalf("Generate Reading: %v", err)
+	}
+	if len(drills) != 8 {
+		t.Fatalf("drills = %d, want 8", len(drills))
+	}
+	for _, d := range drills {
+		if d.Kind != Reading || d.Move == nil || d.UCI == "" || d.SAN == "" {
+			t.Fatalf("incomplete reading drill: %+v", d)
+		}
+		if !strings.Contains(d.Prompt(), d.SAN) {
+			t.Fatalf("prompt %q does not show SAN %q", d.Prompt(), d.SAN)
+		}
+		if d.Move.Promo() != chess.NoPieceType {
+			t.Fatalf("reading drill used a promotion: %+v", d)
+		}
+		if got := d.GradeUCI(d.UCI); got.Outcome != san.Exact {
+			t.Fatalf("GradeUCI(%q) = %+v, want exact", d.UCI, got)
+		}
+		pos, err := d.Position()
+		if err != nil {
+			t.Fatal(err)
+		}
+		moves := pos.ValidMoves()
+		for i := range moves {
+			uci := (chess.UCINotation{}).Encode(pos, &moves[i])
+			if uci == d.UCI {
+				continue
+			}
+			if got := d.GradeUCI(uci); got.Outcome != san.Rejected || got.Class != san.ChessError {
+				t.Fatalf("legal other move %q = %+v, want rejected chess error", uci, got)
+			}
+			break
+		}
+		if got := d.GradeUCI("a1a8"); got.Class != san.ReadingError {
+			t.Fatalf("invalid move class = %q, want reading_error", got.Class)
+		}
+	}
+}

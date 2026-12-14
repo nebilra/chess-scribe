@@ -57,7 +57,12 @@ func ProgressScreen(session *Session, report progress.Report) error {
 			case KeyDown, KeyPageDown:
 				move(1)
 			case KeyRune:
-				if k.Rune == 'q' || k.Rune == 'Q' {
+				switch k.Rune {
+				case 'j', 'J':
+					move(1)
+				case 'k', 'K':
+					move(-1)
+				case 'q', 'Q':
 					return nil
 				}
 			}

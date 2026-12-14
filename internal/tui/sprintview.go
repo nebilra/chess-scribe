@@ -20,6 +20,7 @@ type SprintScore struct {
 
 type sprintViewState struct {
 	width, height int
+	title         string
 	game          *game.Game
 	move          *chess.Move
 	pixel         bool
@@ -51,7 +52,11 @@ func renderSprintView(v sprintViewState) string {
 		state.lastFrom = v.move.S1()
 		state.lastTo = v.move.S2()
 	}
-	header := fmt.Sprintf("SPRINT · %s · %s", sprintClock(v.remaining), v.stage.Label())
+	title := v.title
+	if title == "" {
+		title = "SPRINT"
+	}
+	header := fmt.Sprintf("%s · %s · %s", title, sprintClock(v.remaining), v.stage.Label())
 	drawBoard(c, l, viewState{game: v.game, pixel: v.pixel}, state, header)
 	drawDivider(c, l)
 	drawSprintPanel(c, l, v)

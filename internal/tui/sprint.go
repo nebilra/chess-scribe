@@ -33,6 +33,7 @@ type SprintOptions struct {
 	Duration time.Duration
 	Top      []SprintScore
 	NoPixel  bool
+	Seed     int64
 }
 
 // SprintFinish records a completed run and returns the new top runs. It is
@@ -67,7 +68,7 @@ func Sprint(session *Session, opts SprintOptions, finish SprintFinish) (SprintAc
 		}
 		showIntro = false
 
-		outcome, err := runSprint(session, duration, pixel)
+		outcome, err := runSprint(session, duration, pixel, opts.Seed, "SPRINT")
 		if err != nil {
 			return SprintQuit, err
 		}
@@ -167,8 +168,11 @@ type sprintOutcome struct {
 	quit    bool
 }
 
-func runSprint(session *Session, duration time.Duration, pixel bool) (sprintOutcome, error) {
-	bank, err := sprint.NewBank(rand.New(rand.NewSource(time.Now().UnixNano())), sprint.DefaultSize)
+func runSprint(session *Session, duration time.Duration, pixel bool, seed int64, title string) (sprintOutcome, error) {
+	if seed == 0 {
+		seed = time.Now().UnixNano()
+	}
+	bank, err := sprint.NewBank(rand.New(rand.NewSource(seed)), sprint.DefaultSize)
 	if err != nil {
 		return sprintOutcome{}, err
 	}
@@ -220,6 +224,7 @@ func runSprint(session *Session, duration time.Duration, pixel bool) (sprintOutc
 		_, _ = io.WriteString(session.output, renderSprintView(sprintViewState{
 			width:         width,
 			height:        height,
+			title:         title,
 			game:          board,
 			move:          move,
 			pixel:         pixel,

@@ -624,6 +624,15 @@ func Play(session *Session, g *game.Game, cfg PlayConfig) (PlayOutcome, error) {
 			pauseIndex--
 		case KeyDown:
 			pauseIndex++
+		case KeyRune:
+			switch k.Rune {
+			case 'k', 'K':
+				pauseIndex--
+			case 'j', 'J':
+				pauseIndex++
+			default:
+				return
+			}
 		case KeyEnter:
 			if pauseIndex < 0 || pauseIndex >= len(options) || !options[pauseIndex].Enabled {
 				return

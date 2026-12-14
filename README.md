@@ -31,10 +31,11 @@ ambiguous, which knight you meant, and that the answer was `Nbd2`.
   2000 Elo cap.
 - **Modes with stakes.** Free Play coaches you through mistakes; Score Sheet
   gives you three strikes. Sprint is a 60-second notation run with a local top 5.
+  Daily is a date-seeded sheet with a streak.
 - **Targeted practice.** Drills for transcription, ambiguity, board coordinates,
-  and the mistakes from your own games.
+  reading the SAN onto the board, and the mistakes from your own games.
 - **Visible progress.** A 30-day report tracks exact rate, errors per 100 moves,
-  drill median, and every error class.
+  drill median, per-mode activity, clean Score Sheet wins, and every error class.
 - **Local and quiet.** One binary plus Stockfish, and a local SQLite file. No
   account, no telemetry.
 
@@ -45,7 +46,7 @@ You need:
 - A terminal of at least 72×22 for the full-screen game and Sprint. The menu
   works at 60×22; `play`, `drill`, and `progress` have `--line` fallbacks.
 - [Stockfish](https://stockfishchess.org/) on `PATH`, or pass `--engine PATH`.
-  Sprint, Drill, and Progress work without it.
+  Sprint, Daily, Drill, and Progress work without it.
 
 ### Prebuilt binary
 
@@ -96,7 +97,7 @@ uses it.
 scribe
 ```
 
-opens the menu: Free Play, Score Sheet, Sprint, Drill, and Progress. The game
+opens the menu: Free Play, Score Sheet, Sprint, Daily, Drill, and Progress. The game
 setup screen chooses the Stockfish level (1–12) and your colour. The modes are
 also available as subcommands:
 
@@ -147,7 +148,20 @@ first key. Each run is recorded in a local top 5, and the result screen lists th
 misses with their canonical forms.
 
 Sprint needs no engine. The difficulty steps from single pieces, to captures, to
-checks and special moves, to disambiguation, and back down after a miss.
+checks and special moves, to disambiguation, and back down after a miss. Daily
+sheets are kept out of this top five; they have their own shelf.
+
+### Daily sheet
+
+```sh
+scribe daily
+```
+
+One date-seeded Sprint per day, with one scored run. The problems are the same
+for that date, the clock starts on your first key, and the score is added to the
+daily streak. The intro shows today's sheet, the current streak, and the daily
+best; the result screen shows the streak after the run. A day can only be scored
+once, so Sprint remains the place for extra practice.
 
 ### Drill notation
 
@@ -158,13 +172,16 @@ scribe drill --type coordinate --seed 42
 scribe drill --type error-replay
 ```
 
-The four drill types are `transcribe` (write the highlighted move),
+The five drill types are `transcribe` (write the highlighted move),
 `ambiguity` (choose the correct disambiguator), `coordinate` (name the
-highlighted square), and `error-replay` (retry moves you previously got wrong).
+highlighted square), `reading` (read the SAN, then play the move on the board),
+and `error-replay` (retry moves you previously got wrong).
 Error replay draws from your local game history, so play a game first.
 
-Each answer is submitted automatically in the full-screen view, and the answer
-is shown after every attempt. Three levels of hints are available.
+Each typed answer is submitted automatically in the full-screen view, and the
+answer is shown after every attempt. Reading drills use the arrow keys to move a
+cursor; Enter picks the piece, then the destination. Three levels of hints are
+available.
 
 ### Review progress
 
@@ -174,7 +191,8 @@ scribe progress
 
 The report covers the last 30 days and compares it with the previous 30:
 exact rate, errors per 100 moves, drill median, completed games, and a trend for
-each error class. It reads the same SQLite database as `play` and `drill`.
+each error class. A mode table splits Free Play from Score Sheet, including
+clean Score Sheet wins. It reads the same SQLite database as `play` and `drill`.
 
 ### Check a single move
 
@@ -188,7 +206,8 @@ sheet or scripting a batch of moves.
 
 ### TUI keys
 
-Menu: `↑`/`↓` select, `Enter` open, `?` help, `q` quit.
+Menu: `↑`/`↓` or `j`/`k` select, `Enter` open, `?` help, `q` quit. Setup and
+pause screens accept `j`/`k` as well as the arrow keys.
 
 In a game:
 
@@ -208,16 +227,21 @@ In Sprint, `Enter` submits and `Esc` ends the run (with confirmation); its
 result screen offers another run (`Enter`) or home (`Esc`). After a game, the
 result screen offers a rematch (`Enter`), a new setup (`n`), home (`h`), quit
 (`q`), and — when this game logged a replayable mistake — error-replay drills
-(`d`). In `--line` mode, use `?` for a hint, `u` or `takeback` to undo, `help`,
-and `q` to quit. Ambiguous captures ask whether you meant the b-pawn before
-playing.
+(`d`). A clean win can offer the next level with `l`.
+
+Reading drills use `↑↓←→` to move the cursor, `Enter` to select, and
+`Backspace` to cancel. In `--line` mode, use `?` for a hint, `u` or `takeback`
+to undo, `help`, and `q` to quit. Ambiguous captures ask whether you meant the
+b-pawn before playing.
 
 ### Levels and tuning
 
 Levels run from 1 to 12, with level 4 as the default. Choose one with `←`/`→`
 on the game setup screen; the level stays fixed for that game and can be changed
-between games. The ladder is calibrated against a fixed reference; the measured
-results and the Stockfish settings for each rung are in [TUNING.md](TUNING.md).
+between games. A clean win with no notation errors can suggest the next level on
+the result screen; `l` starts it directly. The ladder is calibrated against a
+fixed reference; the measured results and the Stockfish settings for each rung
+are in [TUNING.md](TUNING.md).
 
 Maintainers can reproduce or recalibrate a rung:
 
@@ -234,8 +258,9 @@ Sessions and submissions are stored in a local SQLite database:
 - macOS: `~/Library/Application Support/chess-scribe/scribe.db`
 - Windows: `%AppData%\chess-scribe\scribe.db`
 
-Sprint runs and their top-five scores are stored in the same database. Pass
-`--db PATH` to `play`, `sprint`, `drill`, or `progress` to use a different file.
+Sprint runs, daily sheets, and their scores are stored in the same database.
+Pass `--db PATH` to `play`, `sprint`, `daily`, `drill`, or `progress` to use a
+different file.
 PGN export is opt-in with `--pgn PATH`; nothing leaves your machine.
 
 ## Development

@@ -27,7 +27,7 @@ func sampleDrill(t *testing.T, kind drill.Kind) drill.Drill {
 }
 
 func TestRenderDrillViewAllKinds(t *testing.T) {
-	kinds := []drill.Kind{drill.Transcribe, drill.Ambiguity, drill.Coordinate, drill.ErrorReplay}
+	kinds := []drill.Kind{drill.Transcribe, drill.Ambiguity, drill.Coordinate, drill.Reading, drill.ErrorReplay}
 	for _, kind := range kinds {
 		t.Run(string(kind), func(t *testing.T) {
 			d := sampleDrill(t, kind)
@@ -37,15 +37,20 @@ func TestRenderDrillViewAllKinds(t *testing.T) {
 			}
 			out := stripANSI(renderDrillView(drillViewState{
 				width: 80, height: 24, game: g, drill: d, index: 0, total: 10,
+				cursor: chess.E2,
 			}))
-			for _, want := range []string{
+			want := []string{
 				"DRILL · " + kindLabel(kind) + " · 1/10",
-				"highlighted",
-				"Answers submit",
-				"? hint", "Ctrl-C ends the drill", "q is input, not quit",
-			} {
-				if !strings.Contains(out, want) {
-					t.Errorf("drill screen does not contain %q", want)
+				"? hint", "Ctrl-C ends the drill",
+			}
+			if kind == drill.Reading {
+				want = append(want, "The move is "+d.SAN, "Pick the piece", "Enter select")
+			} else {
+				want = append(want, "q is input, not quit", "highlighted", "Answers submit")
+			}
+			for _, text := range want {
+				if !strings.Contains(out, text) {
+					t.Errorf("drill screen does not contain %q", text)
 				}
 			}
 		})
@@ -87,13 +92,13 @@ func TestDrillBoardState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	state := drillBoardState(g, moveDrill)
+	state := drillBoardState(g, moveDrill, false, chess.NoSquare, chess.NoSquare, false)
 	if state.lastFrom != chess.SquareFromString("e2") || state.lastTo != chess.SquareFromString("e4") {
 		t.Fatalf("move highlight = %s-%s, want e2-e4", state.lastFrom, state.lastTo)
 	}
 
 	coord := drill.Drill{Kind: drill.Coordinate, Square: chess.SquareFromString("c6")}
-	state = drillBoardState(g, coord)
+	state = drillBoardState(g, coord, false, chess.NoSquare, chess.NoSquare, false)
 	if state.mark != chess.SquareFromString("c6") {
 		t.Fatalf("coordinate mark = %s, want c6", state.mark)
 	}
@@ -182,5 +187,23 @@ func TestDrillVerdict(t *testing.T) {
 		if text != tc.want {
 			t.Errorf("drillVerdict(%s) = %q, want %q", tc.outcome, text, tc.want)
 		}
+	}
+}
+
+func TestDrillBoardStateReading(t *testing.T) {
+	d := sampleDrill(t, drill.Reading)
+	g, err := game.New(d.FEN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	from := d.Move.S1()
+	to := d.Move.S2()
+	state := drillBoardState(g, d, false, to, from, true)
+	if state.mark != to || state.lastFrom != from || state.lastTo != chess.NoSquare {
+		t.Fatalf("reading cursor state = %+v", state)
+	}
+	state = drillBoardState(g, d, true, to, from, true)
+	if state.lastFrom != from || state.lastTo != to {
+		t.Fatalf("reading review state = %+v", state)
 	}
 }

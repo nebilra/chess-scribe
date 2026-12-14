@@ -14,14 +14,20 @@ import (
 	"github.com/patrix/chess-scribe/internal/tui"
 )
 
-func runGameLoop(session *tui.Session, st *store.Store, settings tui.GameSettings, opts appOptions) (tui.GameOverAction, error) {
+func runGameLoop(session *tui.Session, st *store.Store, settings tui.GameSettings, opts appOptions) (tui.GameOverAction, tui.GameSettings, error) {
 	for {
 		action, err := runOneGame(session, st, settings, opts)
 		if err != nil {
-			return tui.GameOverHome, err
+			return tui.GameOverHome, settings, err
+		}
+		if action == tui.GameOverLevel {
+			if settings.Level < 12 {
+				settings.Level++
+			}
+			continue
 		}
 		if action != tui.GameOverRematch {
-			return action, nil
+			return action, settings, nil
 		}
 	}
 }
@@ -107,7 +113,7 @@ func runOneGame(session *tui.Session, st *store.Store, settings tui.GameSettings
 	if result == "" {
 		result = "abandoned"
 	}
-	if err := st.EndSession(sessionID, result); err != nil {
+	if err := st.EndGame(sessionID, result, outcome.Stats.Strikes); err != nil {
 		note = "log: " + err.Error()
 	}
 	if recordErr != nil {
@@ -149,6 +155,7 @@ func runOneGame(session *tui.Session, st *store.Store, settings tui.GameSettings
 	if err != nil {
 		replayable = false
 	}
+	nextLevel, coach := levelCoach(outcome, settings)
 	title, subtitle := gameOverText(outcome, settings, player)
 	return tui.GameOver(session, tui.GameOverOptions{
 		Game:           g,
@@ -162,10 +169,30 @@ func runOneGame(session *tui.Session, st *store.Store, settings tui.GameSettings
 		Mistakes:       outcome.Mistakes,
 		Classes:        classes,
 		DrillAvailable: replayable,
+		NextLevel:      nextLevel,
+		Coach:          coach,
 		PGNPath:        pgnPath,
 		PGNErr:         pgnErr,
 		Note:           note,
 	})
+}
+
+func levelCoach(outcome tui.PlayOutcome, settings tui.GameSettings) (int, string) {
+	nextLevel := 0
+	coach := ""
+	if settings.Mode == tui.ModeScoreSheet && outcome.Result == "win" && outcome.Stats.Strikes == 0 {
+		coach = "Clean sheet."
+	}
+	if outcome.Result == "win" && outcome.Stats.Accepted >= 5 &&
+		outcome.Stats.Errors == 0 && outcome.Stats.Hints == 0 && settings.Level < 12 {
+		nextLevel = settings.Level + 1
+		if coach == "" {
+			coach = fmt.Sprintf("Ready for level %d.", nextLevel)
+		} else {
+			coach += fmt.Sprintf(" Ready for level %d.", nextLevel)
+		}
+	}
+	return nextLevel, coach
 }
 
 func gameOverText(outcome tui.PlayOutcome, settings tui.GameSettings, player chess.Color) (string, string) {

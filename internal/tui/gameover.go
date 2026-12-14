@@ -3,6 +3,7 @@ package tui
 import (
 	"fmt"
 	"io"
+	"strings"
 
 	"github.com/patrix/chess-scribe/internal/game"
 )
@@ -15,6 +16,7 @@ const (
 	GameOverHome
 	GameOverQuit
 	GameOverDrill
+	GameOverLevel
 )
 
 type ClassCount struct {
@@ -34,6 +36,8 @@ type GameOverOptions struct {
 	Mistakes       []Mistake
 	Classes        []ClassCount
 	DrillAvailable bool
+	NextLevel      int
+	Coach          string
 	PGNPath        string
 	PGNErr         string
 	Note           string
@@ -70,6 +74,10 @@ func GameOver(session *Session, opts GameOverOptions) (GameOverAction, error) {
 				case 'd', 'D':
 					if opts.DrillAvailable {
 						return GameOverDrill, nil
+					}
+				case 'l', 'L':
+					if opts.NextLevel > 0 {
+						return GameOverLevel, nil
 					}
 				case 'n', 'N':
 					return GameOverSetup, nil
@@ -112,11 +120,15 @@ func renderGameOverView(width, height int, opts GameOverOptions) string {
 	drawResultPanel(c, l, opts)
 	drawReviewPanel(c, l, opts)
 	c.textN(1, height-2, width-2, resultStats(opts), styleDim)
-	footer := "Enter rematch · n new setup · h home · q quit"
+	actions := []string{"Enter rematch"}
 	if opts.DrillAvailable {
-		footer = "Enter rematch · d drill errors · n setup · h home · q quit"
+		actions = append(actions, "d drills")
 	}
-	c.textN(1, height-1, width-2, footer, styleDim)
+	if opts.NextLevel > 0 {
+		actions = append(actions, fmt.Sprintf("l level %d", opts.NextLevel))
+	}
+	actions = append(actions, "n setup", "h home", "q quit")
+	c.textN(1, height-1, width-2, strings.Join(actions, " · "), styleDim)
 	return c.String()
 }
 
@@ -153,6 +165,9 @@ func drawResultPanel(c *canvas, l layout, opts GameOverOptions) {
 		line(fmt.Sprintf("strikes %d/%d", opts.Stats.Strikes, MaxStrikes), styleDim)
 	} else if opts.Stats.Hints > 0 {
 		line(fmt.Sprintf("hints %d", opts.Stats.Hints), styleDim)
+	}
+	if opts.Coach != "" {
+		line(opts.Coach, styleGreen)
 	}
 	line("", styleNone)
 	line("MISTAKES", styleDim)
@@ -242,6 +257,9 @@ func drawReviewPanel(c *canvas, l layout, opts GameOverOptions) {
 	}
 	if opts.DrillAvailable {
 		line("d      drill these errors", styleCyan)
+	}
+	if opts.NextLevel > 0 {
+		line(fmt.Sprintf("l      level %d", opts.NextLevel), styleCyan)
 	}
 	line("Enter  rematch", styleNone)
 	line("n      new setup", styleNone)

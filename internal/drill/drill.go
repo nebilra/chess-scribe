@@ -20,6 +20,7 @@ const (
 	Transcribe  Kind = "transcribe"
 	Ambiguity   Kind = "ambiguity"
 	Coordinate  Kind = "coordinate"
+	Reading     Kind = "reading"
 	ErrorReplay Kind = "error_replay"
 )
 
@@ -48,6 +49,8 @@ func ParseKind(s string) (Kind, bool) {
 		return Ambiguity, true
 	case "coordinate":
 		return Coordinate, true
+	case "reading", "read":
+		return Reading, true
 	case "error-replay", "error_replay", "errors":
 		return ErrorReplay, true
 	}
@@ -55,10 +58,14 @@ func ParseKind(s string) (Kind, bool) {
 }
 
 func (d Drill) Prompt() string {
-	if d.Kind == Coordinate {
+	switch d.Kind {
+	case Coordinate:
 		return "Name the highlighted square."
+	case Reading:
+		return "The move is " + d.SAN + ". Play it on the board."
+	default:
+		return "Write the highlighted move."
 	}
-	return "Write the highlighted move."
 }
 
 func (d Drill) Position() (*chess.Position, error) {
@@ -79,7 +86,7 @@ func (d Drill) Target() string {
 
 // NormalizeAnswer applies the same normalization the line drill stores.
 func (d Drill) NormalizeAnswer(raw string) string {
-	if d.Kind == Coordinate {
+	if d.Kind == Coordinate || d.Kind == Reading {
 		return strings.ToLower(strings.TrimSpace(raw))
 	}
 	return san.Normalize(raw)
@@ -110,6 +117,9 @@ func (d Drill) Grade(typed string) san.Result {
 			Suggestion:  target,
 			Explanation: "The highlighted square is " + target + ".",
 		}
+	}
+	if d.Kind == Reading {
+		return d.GradeUCI(typed)
 	}
 
 	pos, err := d.Position()
@@ -143,6 +153,45 @@ func (d Drill) Grade(typed string) san.Result {
 		Class:       san.ChessError,
 		Suggestion:  d.SAN,
 		Explanation: "That move is legal, but the highlighted move is " + d.SAN + ".",
+	}
+}
+
+// GradeUCI grades a board selection by its from/to squares.
+func (d Drill) GradeUCI(typed string) san.Result {
+	answer := strings.ToLower(strings.TrimSpace(typed))
+	if answer == d.UCI {
+		return san.Result{Outcome: san.Exact, Explanation: "Correct."}
+	}
+	pos, err := d.Position()
+	if err != nil {
+		return san.Result{
+			Outcome:     san.Rejected,
+			Class:       san.Unknown,
+			Explanation: "That drill position could not be loaded.",
+		}
+	}
+	legal := false
+	moves := pos.ValidMoves()
+	for i := range moves {
+		uci := (chess.UCINotation{}).Encode(pos, &moves[i])
+		if uci == answer || (len(answer) == 4 && strings.HasPrefix(uci, answer)) {
+			legal = true
+			break
+		}
+	}
+	if legal {
+		return san.Result{
+			Outcome:     san.Rejected,
+			Class:       san.ChessError,
+			Suggestion:  d.SAN,
+			Explanation: "That is legal, but the move is " + d.SAN + ".",
+		}
+	}
+	return san.Result{
+		Outcome:     san.Rejected,
+		Class:       san.ReadingError,
+		Suggestion:  d.SAN,
+		Explanation: "That is not a legal move here. The move is " + d.SAN + ".",
 	}
 }
 
@@ -184,6 +233,12 @@ func Generate(kind Kind, r *rand.Rand, count int, errorCases []ErrorCase) ([]Dri
 		return cycle(all, count, r), nil
 	case Coordinate:
 		return coordinateDrills(count, r), nil
+	case Reading:
+		all, err := readingDrills()
+		if err != nil {
+			return nil, err
+		}
+		return cycle(all, count, r), nil
 	case ErrorReplay:
 		all, err := errorReplayDrills(errorCases, r)
 		if err != nil {
@@ -240,6 +295,27 @@ func ambiguityDrills() ([]Drill, error) {
 		})
 	}
 	return drills, nil
+}
+
+// readingDrills shows the SAN and asks for the move on the board. Promotions
+// are left out because the board selection only picks from and to squares.
+func readingDrills() ([]Drill, error) {
+	all, err := transcribeDrills()
+	if err != nil {
+		return nil, err
+	}
+	reading := make([]Drill, 0, len(all))
+	for _, d := range all {
+		if d.Move == nil || d.Move.Promo() != chess.NoPieceType {
+			continue
+		}
+		d.Kind = Reading
+		reading = append(reading, d)
+	}
+	if len(reading) == 0 {
+		return nil, errors.New("drill: no reading positions")
+	}
+	return reading, nil
 }
 
 func coordinateDrills(count int, r *rand.Rand) []Drill {

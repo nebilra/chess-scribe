@@ -29,12 +29,23 @@ type ClassRow struct {
 	class san.ErrorClass
 }
 
+// ModeRow is one game mode's 30-day summary.
+type ModeRow struct {
+	Label       string
+	Exact       string
+	Games       int
+	Errors      string
+	CleanSheets int
+}
+
 // Report is the display form of a 30-day comparison.
 type Report struct {
 	Exact          Metric
 	Errors         Metric
 	Drill          Metric
 	GamesCompleted int
+	CleanSheets    int
+	Modes          []ModeRow
 	Classes        []ClassRow
 }
 
@@ -56,8 +67,38 @@ func Build(p store.Progress) Report {
 			Sample: fmt.Sprintf("n = %d drills", cur.DrillCount),
 		},
 		GamesCompleted: cur.GamesCompleted,
+		CleanSheets:    cur.CleanSheets,
+		Modes:          modeRows(p.CurrentModes),
 		Classes:        classRows(cur, prev),
 	}
+}
+
+func modeRows(cur store.ModeMetrics) []ModeRow {
+	return []ModeRow{
+		modeRow("Free Play", cur.FreePlay, false),
+		modeRow("Score Sheet", cur.ScoreSheet, true),
+	}
+}
+
+func modeRow(label string, cur store.ModeStats, clean bool) ModeRow {
+	exact := "—"
+	if cur.Accepted > 0 {
+		exact = fmt.Sprintf("%.0f%%", cur.ExactRate()*100)
+	}
+	errors := "—"
+	if cur.Accepted > 0 {
+		errors = fmt.Sprintf("%.1f", cur.ErrorsPer100())
+	}
+	row := ModeRow{
+		Label:  label,
+		Exact:  exact,
+		Games:  cur.Games,
+		Errors: errors,
+	}
+	if clean {
+		row.CleanSheets = cur.CleanSheets
+	}
+	return row
 }
 
 // ClassLabel is the display name for an error class.
@@ -67,6 +108,8 @@ func ClassLabel(class san.ErrorClass) string {
 		return "chess errors"
 	case san.DisambiguationMissing, san.DisambiguationWrong:
 		return "disambiguation"
+	case san.ReadingError:
+		return "reading"
 	default:
 		return strings.ReplaceAll(string(class), "_", " ")
 	}

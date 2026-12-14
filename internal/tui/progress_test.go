@@ -37,6 +37,10 @@ func testProgressReport() progress.Report {
 				san.ChessError:            1,
 			},
 		},
+		CurrentModes: store.ModeMetrics{
+			FreePlay:   store.ModeStats{Accepted: 8, Exact: 8, Games: 3},
+			ScoreSheet: store.ModeStats{Accepted: 5, Exact: 3, Errors: 2, Games: 2, CleanSheets: 1},
+		},
 	})
 }
 
@@ -59,6 +63,7 @@ func TestRenderProgressViewFillsTerminal(t *testing.T) {
 		"errors / 100", "10.0", "↓ 10.0",
 		"drill median", "4.2s", "↓ 2.8s", "n = 5 drills",
 		"games completed", "2",
+		"BY MODE", "Free Play", "Score Sheet", "100%", "60%", "clean",
 		"CLASSES", "disambiguation", "piece letter", "chess errors",
 		"(not a notation problem)",
 		"q or Esc returns", "Trends compare the last 30 days with the 30 before.",
@@ -93,19 +98,19 @@ func TestRenderProgressViewScrolling(t *testing.T) {
 	}
 
 	first := stripANSI(renderProgressView(progressViewState{width: 80, height: 24, report: report}))
-	if !strings.Contains(first, "class 11") {
-		t.Fatal("first page is missing class 11")
+	if !strings.Contains(first, "class 06") {
+		t.Fatal("first page is missing class 06")
 	}
-	if strings.Contains(first, "class 12") {
-		t.Fatal("first page should not show class 12")
+	if strings.Contains(first, "class 07") {
+		t.Fatal("first page should not show class 07")
 	}
 
-	second := stripANSI(renderProgressView(progressViewState{width: 80, height: 24, report: report, scroll: 1}))
+	second := stripANSI(renderProgressView(progressViewState{width: 80, height: 24, report: report, scroll: 6}))
 	if !strings.Contains(second, "class 12") {
-		t.Fatal("second page is missing class 12")
+		t.Fatal("last page is missing class 12")
 	}
 	if strings.Contains(second, "class 01") {
-		t.Fatal("second page should not show class 01")
+		t.Fatal("last page should not show class 01")
 	}
 }
 
@@ -121,11 +126,24 @@ func TestRenderProgressViewTooSmall(t *testing.T) {
 
 func TestProgressClassWindowClamps(t *testing.T) {
 	offset, maxScroll := progressClassWindow(80, 24, 99, 12)
-	if offset != 1 || maxScroll != 1 {
-		t.Fatalf("window = (%d, %d), want (1, 1)", offset, maxScroll)
+	if offset != 6 || maxScroll != 6 {
+		t.Fatalf("window = (%d, %d), want (6, 6)", offset, maxScroll)
 	}
 	offset, maxScroll = progressClassWindow(80, 24, -1, 12)
-	if offset != 0 || maxScroll != 1 {
-		t.Fatalf("window = (%d, %d), want (0, 1)", offset, maxScroll)
+	if offset != 0 || maxScroll != 6 {
+		t.Fatalf("window = (%d, %d), want (0, 6)", offset, maxScroll)
+	}
+}
+
+func TestProgressScreenVimKeys(t *testing.T) {
+	session, keys, _ := playTestSession(t)
+	done := make(chan error, 1)
+	go func() { done <- ProgressScreen(session, testProgressReport()) }()
+	keys <- Key{Code: KeyRune, Rune: 'j'}
+	keys <- Key{Code: KeyRune, Rune: 'j'}
+	keys <- Key{Code: KeyRune, Rune: 'k'}
+	keys <- Key{Code: KeyRune, Rune: 'q'}
+	if err := <-done; err != nil {
+		t.Fatalf("ProgressScreen: %v", err)
 	}
 }

@@ -23,6 +23,7 @@ const (
 	startHome appStart = iota
 	startPlay
 	startSprint
+	startDaily
 )
 
 type appOptions struct {
@@ -46,6 +47,7 @@ const (
 	stateHome appState = iota
 	stateSetup
 	stateSprint
+	stateDaily
 	stateDrill
 	stateProgress
 )
@@ -85,6 +87,8 @@ func runApp(opts appOptions) int {
 		state = stateSetup
 	case startSprint:
 		state = stateSprint
+	case startDaily:
+		state = stateDaily
 	}
 
 	for {
@@ -104,6 +108,8 @@ func runApp(opts appOptions) int {
 				state = stateSetup
 			case tui.ChoiceSprint:
 				state = stateSprint
+			case tui.ChoiceDaily:
+				state = stateDaily
 			case tui.ChoiceDrill:
 				drillPreselect = false
 				state = stateDrill
@@ -133,7 +139,8 @@ func runApp(opts appOptions) int {
 				continue
 			}
 			settings = chosen
-			action, err := runGameLoop(session, st, settings, opts)
+			action, updated, err := runGameLoop(session, st, settings, opts)
+			settings = updated
 			if err != nil {
 				fmt.Fprintf(opts.stderr, "game: %v\n", err)
 				return 1
@@ -159,6 +166,17 @@ func runApp(opts appOptions) int {
 				return 1
 			}
 			if action == tui.SprintQuit {
+				return 0
+			}
+			state = stateHome
+
+		case stateDaily:
+			action, err := runDailyApp(session, st, opts)
+			if err != nil {
+				fmt.Fprintf(opts.stderr, "daily: %v\n", err)
+				return 1
+			}
+			if action == tui.DailyQuit {
 				return 0
 			}
 			state = stateHome
@@ -209,7 +227,7 @@ func homeOptions(st *store.Store, engineReady bool, enginePath string, level int
 	stats := ""
 	newPlayer := true
 	if p, err := st.Progress(time.Now()); err == nil {
-		if p.Current.Accepted > 0 || p.Current.GamesCompleted > 0 || p.Current.DrillCount > 0 {
+		if p.Current.Accepted > 0 || p.Current.GamesCompleted > 0 || p.Current.DrillSessions > 0 {
 			parts := make([]string, 0, 3)
 			if p.Current.Accepted > 0 {
 				parts = append(parts, fmt.Sprintf("30d exact %.0f%%", p.Current.ExactRate()*100))
@@ -217,8 +235,8 @@ func homeOptions(st *store.Store, engineReady bool, enginePath string, level int
 			if p.Current.GamesCompleted > 0 {
 				parts = append(parts, fmt.Sprintf("%d %s", p.Current.GamesCompleted, plural(p.Current.GamesCompleted, "game", "games")))
 			}
-			if p.Current.DrillCount > 0 {
-				parts = append(parts, fmt.Sprintf("%d %s", p.Current.DrillCount, plural(p.Current.DrillCount, "drill", "drills")))
+			if p.Current.DrillSessions > 0 {
+				parts = append(parts, fmt.Sprintf("%d %s", p.Current.DrillSessions, plural(p.Current.DrillSessions, "drill", "drills")))
 			}
 			stats = strings.Join(parts, " · ")
 			newPlayer = false
@@ -229,6 +247,13 @@ func homeOptions(st *store.Store, engineReady bool, enginePath string, level int
 			stats += " · "
 		}
 		stats += fmt.Sprintf("sprint best %d", best)
+		newPlayer = false
+	}
+	if streak, err := st.DailyStreak(time.Now().Format("2006-01-02")); err == nil && streak > 0 {
+		if stats != "" {
+			stats += " · "
+		}
+		stats += fmt.Sprintf("daily %dd streak", streak)
 		newPlayer = false
 	}
 	if stats == "" {

@@ -16,6 +16,7 @@ func TestBuild(t *testing.T) {
 			DrillCount:     5,
 			DrillMedianMS:  4200,
 			GamesCompleted: 2,
+			CleanSheets:    1,
 			Classes: map[san.ErrorClass]int{
 				san.DisambiguationMissing: 1,
 				san.ChessError:            3,
@@ -34,6 +35,10 @@ func TestBuild(t *testing.T) {
 				san.ChessError:            1,
 			},
 		},
+		CurrentModes: store.ModeMetrics{
+			FreePlay:   store.ModeStats{Accepted: 8, Exact: 8, Games: 3},
+			ScoreSheet: store.ModeStats{Accepted: 5, Exact: 3, Errors: 2, Games: 2, CleanSheets: 1},
+		},
 	})
 
 	if report.Exact.Value != "90%" || report.Exact.Trend != "↑ 10 pts" || report.Exact.Sample != "n = 10 moves" {
@@ -47,6 +52,18 @@ func TestBuild(t *testing.T) {
 	}
 	if report.GamesCompleted != 2 {
 		t.Errorf("games = %d, want 2", report.GamesCompleted)
+	}
+	if report.CleanSheets != 1 {
+		t.Errorf("clean sheets = %d, want 1", report.CleanSheets)
+	}
+	if len(report.Modes) != 2 {
+		t.Fatalf("modes = %+v, want 2 rows", report.Modes)
+	}
+	if report.Modes[0].Label != "Free Play" || report.Modes[0].Exact != "100%" || report.Modes[0].Games != 3 {
+		t.Errorf("free play row = %+v", report.Modes[0])
+	}
+	if report.Modes[1].Label != "Score Sheet" || report.Modes[1].Exact != "60%" || report.Modes[1].CleanSheets != 1 {
+		t.Errorf("score sheet row = %+v", report.Modes[1])
 	}
 
 	want := []struct {

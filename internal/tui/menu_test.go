@@ -7,6 +7,8 @@ import (
 
 	"github.com/corentings/chess/v2"
 
+	"github.com/patrix/chess-scribe/internal/drill"
+
 	"github.com/patrix/chess-scribe/internal/sprint"
 )
 
@@ -124,5 +126,66 @@ func TestSprintNeedsSuffixGrace(t *testing.T) {
 		if got := sprintNeedsSuffixGrace(problem, tc.buffer); got != tc.want {
 			t.Errorf("sprintNeedsSuffixGrace(%q, %q) = %v, want %v", tc.target, tc.buffer, got, tc.want)
 		}
+	}
+}
+
+func TestHomeVimSelection(t *testing.T) {
+	session, keys, _ := playTestSession(t)
+	keys <- Key{Code: KeyRune, Rune: 'j'}
+	keys <- Key{Code: KeyEnter}
+	choice, err := Home(session, HomeOptions{})
+	if err != nil {
+		t.Fatalf("Home: %v", err)
+	}
+	if choice != ChoiceScoreSheet {
+		t.Fatalf("j choice = %v, want Score Sheet", choice)
+	}
+}
+
+func TestSetupVimRow(t *testing.T) {
+	session, keys, _ := playTestSession(t)
+	keys <- Key{Code: KeyRune, Rune: 'j'}
+	keys <- Key{Code: KeyRight}
+	keys <- Key{Code: KeyEnter}
+	settings, start, err := Setup(session, SetupOptions{
+		Mode:        ModeFreePlay,
+		Level:       4,
+		PlayerColor: chess.White,
+		EngineReady: true,
+	})
+	if err != nil {
+		t.Fatalf("Setup: %v", err)
+	}
+	if !start || settings.PlayerColor != chess.Black {
+		t.Fatalf("setup = %+v, start %v", settings, start)
+	}
+}
+
+func TestDrillSetupVimRow(t *testing.T) {
+	session, keys, _ := playTestSession(t)
+	keys <- Key{Code: KeyRune, Rune: 'j'}
+	keys <- Key{Code: KeyRight}
+	keys <- Key{Code: KeyEnter}
+	kind, count, start, err := DrillSetup(session, DrillSetupOptions{})
+	if err != nil {
+		t.Fatalf("DrillSetup: %v", err)
+	}
+	if !start || kind != drill.Transcribe || count != 20 {
+		t.Fatalf("drill setup = %s/%d, start %v", kind, count, start)
+	}
+}
+
+func TestHomeDailyChoice(t *testing.T) {
+	session, keys, _ := playTestSession(t)
+	for i := 0; i < 3; i++ {
+		keys <- Key{Code: KeyRune, Rune: 'j'}
+	}
+	keys <- Key{Code: KeyEnter}
+	choice, err := Home(session, HomeOptions{})
+	if err != nil {
+		t.Fatalf("Home: %v", err)
+	}
+	if choice != ChoiceDaily {
+		t.Fatalf("choice = %v, want Daily", choice)
 	}
 }

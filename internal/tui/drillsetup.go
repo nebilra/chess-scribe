@@ -20,6 +20,7 @@ var drillKinds = []struct {
 	{drill.Transcribe, "Transcribe", "write the highlighted move"},
 	{drill.Ambiguity, "Ambiguity", "choose the disambiguator"},
 	{drill.Coordinate, "Coordinate", "name the highlighted square"},
+	{drill.Reading, "Reading", "read SAN, play the move"},
 	{drill.ErrorReplay, "Error replay", "retry your own mistakes"},
 }
 
@@ -32,7 +33,12 @@ func DrillSetup(session *Session, opts DrillSetupOptions) (drill.Kind, int, bool
 	}
 	kindIndex := 0
 	if opts.PreselectErrorReplay && opts.ErrorReplayAvailable {
-		kindIndex = 3
+		for i, kind := range drillKinds {
+			if kind.kind == drill.ErrorReplay {
+				kindIndex = i
+				break
+			}
+		}
 	}
 	countIndex := 1
 	row := 0
@@ -98,7 +104,22 @@ func DrillSetup(session *Session, opts DrillSetupOptions) (drill.Kind, int, bool
 				}
 				return kind, drillCounts[countIndex], true, nil
 			case KeyRune:
-				if key.Rune == 'q' || key.Rune == 'Q' {
+				switch key.Rune {
+				case 'j', 'J':
+					row++
+					if row > 1 {
+						row = 0
+					}
+					message = ""
+					render()
+				case 'k', 'K':
+					row--
+					if row < 0 {
+						row = 1
+					}
+					message = ""
+					render()
+				case 'q', 'Q':
 					return "", 0, false, ErrQuit
 				}
 			}
@@ -130,7 +151,7 @@ func renderDrillSetup(width, height int, kindIndex, countIndex, row int, opts Dr
 			c.textN(3, 11+i, width-6, line, styleAmber)
 		}
 	}
-	c.textN(2, height-2, width-4, "Enter start · ←/→ change · ↑↓ row · Esc back", styleDim)
+	c.textN(2, height-2, width-4, "Enter start · ←/→ change · ↑↓/jk row · Esc back", styleDim)
 	c.textN(2, height-1, width-4, "Each answer is graded when it is complete.", styleDim)
 	return c.String()
 }

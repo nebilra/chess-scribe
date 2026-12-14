@@ -10,6 +10,8 @@ import (
 const (
 	progressMetricsY = 1
 	progressMetricsH = 6
+	progressModesY   = progressMetricsY + progressMetricsH
+	progressModesH   = 5
 )
 
 type progressViewState struct {
@@ -44,11 +46,11 @@ func renderProgressView(v progressViewState) string {
 		v.report.Drill.Trend, progressTrendStyle(v.report.Drill.Trend, false), v.report.Drill.Sample)
 	drawProgressMetric(c, innerX, rowY+3, innerW, "games completed", fmt.Sprintf("%d", v.report.GamesCompleted),
 		"", styleDim, "")
-
+	drawProgressModes(c, v)
 	drawProgressClasses(c, v)
 
 	c.textN(1, l.statusY, v.width-2, "Read-only report · values come from the submission log.", styleDim)
-	c.text(1, l.help1Y, "↑/↓ scroll classes · q or Esc returns", styleDim)
+	c.text(1, l.help1Y, "↑/↓ or j/k scroll classes · q or Esc returns", styleDim)
 	c.text(1, l.help2Y, "Trends compare the last 30 days with the 30 before.", styleDim)
 	return c.String()
 }
@@ -113,9 +115,36 @@ func drawProgressClasses(c *canvas, v progressViewState) {
 	}
 }
 
+func drawProgressModes(c *canvas, v progressViewState) {
+	c.box(2, progressModesY, v.width-4, progressModesH, styleDim)
+	c.text(4, progressModesY, " BY MODE ", styleHeader)
+	innerX := 4
+	innerW := v.width - 8
+	c.textN(innerX, progressModesY+1, 14, "mode", styleDim)
+	c.textN(innerX+15, progressModesY+1, 6, "exact", styleDim)
+	c.textN(innerX+23, progressModesY+1, 6, "games", styleDim)
+	c.textN(innerX+31, progressModesY+1, 10, "errors/100", styleDim)
+	c.textN(innerX+43, progressModesY+1, innerW-43, "clean", styleDim)
+	for i, row := range v.report.Modes {
+		if i >= 2 {
+			break
+		}
+		y := progressModesY + 2 + i
+		c.textN(innerX, y, 14, row.Label, styleNone)
+		c.textN(innerX+15, y, 6, fmt.Sprintf("%6s", row.Exact), styleBold)
+		c.textN(innerX+23, y, 6, fmt.Sprintf("%6d", row.Games), styleNone)
+		c.textN(innerX+31, y, 10, fmt.Sprintf("%10s", row.Errors), styleNone)
+		clean := "—"
+		if row.CleanSheets > 0 {
+			clean = fmt.Sprintf("%d", row.CleanSheets)
+		}
+		c.textN(innerX+43, y, innerW-43, clean, styleDim)
+	}
+}
+
 func progressClassRect(width, height int) rect {
 	l := computeLayout(width, height)
-	y := progressMetricsY + progressMetricsH
+	y := progressModesY + progressModesH
 	return rect{x: 2, y: y, w: width - 4, h: l.contentH - y}
 }
 

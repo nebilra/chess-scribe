@@ -26,7 +26,8 @@ const (
 		start_fen    TEXT NOT NULL,
 		result       TEXT,
 		drill_type   TEXT,
-		variant      TEXT
+		variant      TEXT,
+		strikes      INTEGER NOT NULL DEFAULT 0
 	)`
 
 	schemaSubmission = `CREATE TABLE IF NOT EXISTS submission (
@@ -66,10 +67,13 @@ const (
 		score            INTEGER NOT NULL,
 		exact            INTEGER NOT NULL,
 		misses           INTEGER NOT NULL,
-		best_streak      INTEGER NOT NULL
+		best_streak      INTEGER NOT NULL,
+		daily_date       TEXT
 	)`
 
 	schemaSprintIndex = `CREATE INDEX IF NOT EXISTS sprint_run_score ON sprint_run(score DESC, exact DESC, started_at)`
+
+	schemaDailyIndex = `CREATE UNIQUE INDEX IF NOT EXISTS sprint_run_daily ON sprint_run(daily_date) WHERE daily_date IS NOT NULL`
 )
 
 type Store struct {
@@ -187,6 +191,15 @@ func migrate(db *sql.DB) error {
 	if err := ensureColumn(db, "session", "variant", "TEXT"); err != nil {
 		return err
 	}
+	if err := ensureColumn(db, "session", "strikes", "INTEGER NOT NULL DEFAULT 0"); err != nil {
+		return err
+	}
+	if err := ensureColumn(db, "sprint_run", "daily_date", "TEXT"); err != nil {
+		return err
+	}
+	if _, err := db.Exec(schemaDailyIndex); err != nil {
+		return fmt.Errorf("store: migrate daily index: %w", err)
+	}
 	return nil
 }
 
@@ -241,9 +254,15 @@ func (s *Store) StartSession(session Session) (int64, error) {
 }
 
 func (s *Store) EndSession(sessionID int64, result string) error {
+	return s.EndGame(sessionID, result, 0)
+}
+
+// EndGame closes a game session and stores its strike count for clean-sheet
+// records. Non-game sessions use EndSession.
+func (s *Store) EndGame(sessionID int64, result string, strikes int) error {
 	if _, err := s.db.Exec(
-		`UPDATE session SET ended_at = ?, result = ? WHERE id = ?`,
-		now(), nullIfEmpty(result), sessionID,
+		`UPDATE session SET ended_at = ?, result = ?, strikes = ? WHERE id = ?`,
+		now(), nullIfEmpty(result), strikes, sessionID,
 	); err != nil {
 		return fmt.Errorf("store: end session: %w", err)
 	}
@@ -335,6 +354,7 @@ type SprintRun struct {
 	Exact      int
 	Misses     int
 	BestStreak int
+	DailyDate  string
 }
 
 // RecordSprint stores a completed sprint and returns it with its id and start
@@ -347,9 +367,10 @@ func (s *Store) RecordSprint(run SprintRun) (SprintRun, error) {
 		run.StartedAt = time.Now().UTC()
 	}
 	result, err := s.db.Exec(
-		`INSERT INTO sprint_run (started_at, duration_seconds, score, exact, misses, best_streak)
-		 VALUES (?, ?, ?, ?, ?, ?)`,
-		run.StartedAt.UTC().Format(time.RFC3339Nano), run.Duration, run.Score, run.Exact, run.Misses, run.BestStreak,
+		`INSERT INTO sprint_run (started_at, duration_seconds, score, exact, misses, best_streak, daily_date)
+		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		run.StartedAt.UTC().Format(time.RFC3339Nano), run.Duration, run.Score, run.Exact, run.Misses,
+		run.BestStreak, nullIfEmpty(run.DailyDate),
 	)
 	if err != nil {
 		return SprintRun{}, fmt.Errorf("store: record sprint: %w", err)
@@ -370,6 +391,7 @@ func (s *Store) SprintTop(limit int) ([]SprintRun, error) {
 	rows, err := s.db.Query(
 		`SELECT id, started_at, duration_seconds, score, exact, misses, best_streak
 		 FROM sprint_run
+		 WHERE daily_date IS NULL
 		 ORDER BY score DESC, exact DESC, started_at ASC, id ASC
 		 LIMIT ?`,
 		limit,
@@ -400,7 +422,7 @@ func (s *Store) SprintTop(limit int) ([]SprintRun, error) {
 // SprintBest returns the highest recorded sprint score, or zero.
 func (s *Store) SprintBest() (int, error) {
 	var score int
-	if err := s.db.QueryRow(`SELECT COALESCE(MAX(score), 0) FROM sprint_run`).Scan(&score); err != nil {
+	if err := s.db.QueryRow(`SELECT COALESCE(MAX(score), 0) FROM sprint_run WHERE daily_date IS NULL`).Scan(&score); err != nil {
 		return 0, fmt.Errorf("store: sprint best: %w", err)
 	}
 	return score, nil

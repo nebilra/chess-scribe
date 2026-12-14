@@ -3,6 +3,7 @@ package tui
 import (
 	"bytes"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -285,5 +286,66 @@ func TestGroupMistakes(t *testing.T) {
 	}
 	if got[1].Typed != "Nd2" || got[1].Count != 1 {
 		t.Fatalf("second group = %+v", got[1])
+	}
+}
+
+func TestGameOverLevelAction(t *testing.T) {
+	session, keys, _ := playTestSession(t)
+	keys <- Key{Code: KeyRune, Rune: 'l'}
+	got, err := GameOver(session, GameOverOptions{
+		Game:      game.NewStandard(),
+		Mode:      ModeFreePlay,
+		Level:     5,
+		Title:     "CHECKMATE — you win",
+		NextLevel: 6,
+	})
+	if err != nil {
+		t.Fatalf("GameOver: %v", err)
+	}
+	if got != GameOverLevel {
+		t.Fatalf("l returned %v, want level up", got)
+	}
+}
+
+func TestRenderGameOverLevelCoach(t *testing.T) {
+	out := stripANSI(renderGameOverView(90, 28, GameOverOptions{
+		Game:      game.NewStandard(),
+		Mode:      ModeScoreSheet,
+		Level:     5,
+		Title:     "CHECKMATE — you win",
+		Stats:     GameStats{Accepted: 8, Exact: 8, BestStreak: 8},
+		NextLevel: 6,
+		Coach:     "Clean sheet. Ready for level 6.",
+	}))
+	for _, want := range []string{"Clean sheet", "level 6"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("result screen does not contain %q", want)
+		}
+	}
+}
+
+func TestPlayQuitToMenuVim(t *testing.T) {
+	session, keys, _ := playTestSession(t)
+	done := make(chan PlayOutcome, 1)
+	go func() {
+		outcome, err := Play(session, game.NewStandard(), PlayConfig{
+			Level:       4,
+			PlayerColor: chess.White,
+		})
+		if err != nil {
+			t.Errorf("Play: %v", err)
+		}
+		done <- outcome
+	}()
+
+	sendKeys(keys, Key{Code: KeyEsc})
+	for i := 0; i < 6; i++ {
+		keys <- Key{Code: KeyRune, Rune: 'j'}
+	}
+	keys <- Key{Code: KeyEnter}
+	keys <- Key{Code: KeyRune, Rune: 'y'}
+	outcome := waitPlay(t, done)
+	if outcome.Action != PlayHome {
+		t.Fatalf("action = %v, want home", outcome.Action)
 	}
 }

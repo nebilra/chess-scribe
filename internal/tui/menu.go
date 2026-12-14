@@ -18,6 +18,7 @@ const (
 	ChoiceFreePlay HomeChoice = iota
 	ChoiceScoreSheet
 	ChoiceSprint
+	ChoiceDaily
 	ChoiceDrill
 	ChoiceProgress
 	ChoiceQuit
@@ -41,9 +42,9 @@ func menuItems() []menuItem {
 		{label: "PLAY", heading: true},
 		{label: "Free Play", desc: "a game. mistakes are coaching.", choice: ChoiceFreePlay},
 		{label: "Score Sheet", desc: "three strikes. every move counts.", choice: ChoiceScoreSheet},
-		{label: "", heading: true},
 		{label: "TRAIN", heading: true},
 		{label: "Sprint", desc: "60 seconds. one score.", choice: ChoiceSprint},
+		{label: "Daily", desc: "one sheet a day. keep the streak.", choice: ChoiceDaily},
 		{label: "Drill", desc: "targeted practice.", choice: ChoiceDrill},
 		{label: "Progress", desc: "your last 30 days.", choice: ChoiceProgress},
 	}
@@ -102,6 +103,18 @@ func Home(session *Session, opts HomeOptions) (HomeChoice, error) {
 				}
 			case KeyRune:
 				switch key.Rune {
+				case 'j', 'J':
+					selected++
+					if selected >= len(indexes) {
+						selected = 0
+					}
+					render()
+				case 'k', 'K':
+					selected--
+					if selected < 0 {
+						selected = len(indexes) - 1
+					}
+					render()
 				case 'q', 'Q':
 					return ChoiceQuit, nil
 				case '?':
@@ -183,7 +196,7 @@ func renderHomeView(width, height int, opts HomeOptions, items []menuItem, selec
 		}
 		c.textN(2, infoY+1, width-4, opts.Engine, s)
 	}
-	c.textN(2, height-1, width-4, "↑↓ select · Enter open · ? help · q quit", styleDim)
+	c.textN(2, height-1, width-4, "↑↓/jk select · Enter open · ? help · q quit", styleDim)
 	return c.String()
 }
 
@@ -279,7 +292,22 @@ func Setup(session *Session, opts SetupOptions) (GameSettings, bool, error) {
 				}
 				return settings, true, nil
 			case KeyRune:
-				if key.Rune == 'q' || key.Rune == 'Q' {
+				switch key.Rune {
+				case 'j', 'J':
+					row++
+					if row > 1 {
+						row = 0
+					}
+					message = ""
+					render()
+				case 'k', 'K':
+					row--
+					if row < 0 {
+						row = 1
+					}
+					message = ""
+					render()
+				case 'q', 'Q':
 					return GameSettings{}, false, ErrQuit
 				}
 			}
@@ -348,7 +376,7 @@ func renderSetupView(width, height int, settings GameSettings, opts SetupOptions
 			c.textN(3, 13+i, width-6, line, messageStyle)
 		}
 	}
-	c.textN(2, height-2, width-4, "Enter start · ←/→ change · ↑↓ row · Esc back", styleDim)
+	c.textN(2, height-2, width-4, "Enter start · ←/→ change · ↑↓/jk row · Esc back", styleDim)
 	c.textN(2, height-1, width-4, "Level is fixed per game; change it between games.", styleDim)
 	return c.String()
 }

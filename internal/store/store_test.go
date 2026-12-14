@@ -433,3 +433,70 @@ func TestSprintRuns(t *testing.T) {
 		t.Fatal("RecordSprint accepted a zero duration")
 	}
 }
+
+func TestMigrateLegacyGameColumns(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "legacy.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatalf("sql.Open: %v", err)
+	}
+	stmts := []string{
+		`CREATE TABLE session (
+			id INTEGER PRIMARY KEY,
+			mode TEXT NOT NULL CHECK (mode IN ('play','drill')),
+			started_at TEXT NOT NULL,
+			ended_at TEXT,
+			player_color TEXT,
+			level INTEGER,
+			start_fen TEXT NOT NULL,
+			result TEXT
+		)`,
+		`CREATE TABLE sprint_run (
+			id INTEGER PRIMARY KEY,
+			started_at TEXT NOT NULL,
+			duration_seconds INTEGER NOT NULL,
+			score INTEGER NOT NULL,
+			exact INTEGER NOT NULL,
+			misses INTEGER NOT NULL,
+			best_streak INTEGER NOT NULL
+		)`,
+	}
+	for _, stmt := range stmts {
+		if _, err := db.Exec(stmt); err != nil {
+			t.Fatalf("legacy schema: %v", err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatalf("close legacy: %v", err)
+	}
+
+	st, err := Open(path)
+	if err != nil {
+		t.Fatalf("Open legacy: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+
+	id, err := st.StartSession(Session{
+		Mode:     "play",
+		Variant:  "score-sheet",
+		StartFEN: "fen",
+	})
+	if err != nil {
+		t.Fatalf("StartSession: %v", err)
+	}
+	if err := st.EndGame(id, "win", 0); err != nil {
+		t.Fatalf("EndGame: %v", err)
+	}
+	if _, err := st.RecordSprint(SprintRun{
+		StartedAt: time.Now(),
+		Duration:  60,
+		Score:     100,
+		Exact:     1,
+		DailyDate: "2026-12-14",
+	}); err != nil {
+		t.Fatalf("RecordSprint daily: %v", err)
+	}
+	if run, err := st.DailyRun("2026-12-14"); err != nil || run == nil {
+		t.Fatalf("DailyRun = %+v, %v", run, err)
+	}
+}

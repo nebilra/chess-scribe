@@ -30,6 +30,8 @@ func dispatch(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			return runProgress(args[1:], stdin, stdout, stderr)
 		case "sprint":
 			return runSprint(args[1:], stdin, stdout, stderr)
+		case "daily":
+			return runDaily(args[1:], stdin, stdout, stderr)
 		case "tune":
 			return runTune(args[1:], stdout, stderr)
 		case "help":
@@ -142,6 +144,36 @@ func runSprint(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	})
 }
 
+func runDaily(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	flags := flag.NewFlagSet("scribe daily", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	dbFlag := flags.String("db", "", "SQLite database path")
+	noPixel := flags.Bool("no-pixel", false, "use the text board instead of pixel sprites")
+	if err := flags.Parse(args); err != nil {
+		return 2
+	}
+	if flags.NArg() != 0 {
+		fmt.Fprintln(stderr, "usage: scribe daily [--db PATH] [--no-pixel]")
+		return 2
+	}
+	if !tui.Available(stdin, stdout) {
+		fmt.Fprintln(stderr, "daily needs a terminal")
+		return 2
+	}
+	return runApp(appOptions{
+		enginePath: engine.DefaultPath,
+		dbPath:     *dbFlag,
+		level:      engine.DefaultLevel,
+		color:      chess.White,
+		mode:       tui.ModeFreePlay,
+		start:      startDaily,
+		noPixel:    *noPixel,
+		stdin:      stdin,
+		stdout:     stdout,
+		stderr:     stderr,
+	})
+}
+
 func parseMode(value string) (tui.GameMode, bool) {
 	switch strings.ToLower(strings.TrimSpace(value)) {
 	case "free", "free-play", "freeplay":
@@ -158,6 +190,7 @@ func printUsage(w io.Writer) {
 	fmt.Fprintln(w, "  scribe                 open the menu")
 	fmt.Fprintln(w, "  scribe play            start a game setup")
 	fmt.Fprintln(w, "  scribe sprint          60 seconds of notation")
+	fmt.Fprintln(w, "  scribe daily           today's daily sheet")
 	fmt.Fprintln(w, "  scribe drill           targeted practice")
 	fmt.Fprintln(w, "  scribe progress        your last 30 days")
 	fmt.Fprintln(w, `  scribe --fen "<fen>" "<move>"`)

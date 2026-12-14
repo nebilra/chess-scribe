@@ -41,6 +41,7 @@ const (
 	LongAlgebraic         ErrorClass = "long_algebraic"
 	FuzzyTypo             ErrorClass = "fuzzy_typo"
 	ChessError            ErrorClass = "chess_error"
+	ReadingError          ErrorClass = "reading_error"
 	Unknown               ErrorClass = "unknown"
 )
 

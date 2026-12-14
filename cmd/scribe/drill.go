@@ -16,6 +16,7 @@ import (
 	"github.com/patrix/chess-scribe/internal/board"
 	"github.com/patrix/chess-scribe/internal/drill"
 	"github.com/patrix/chess-scribe/internal/hint"
+	"github.com/patrix/chess-scribe/internal/progress"
 	"github.com/patrix/chess-scribe/internal/san"
 	"github.com/patrix/chess-scribe/internal/store"
 	"github.com/patrix/chess-scribe/internal/tui"
@@ -194,7 +195,11 @@ func runDrillLine(drills []drill.Drill, sessionID int64, st *store.Store, scanne
 				}
 				continue
 			case "help":
-				fmt.Fprintln(stdout, "Type the move or square. q quits, ? hints, help shows this.")
+				if d.Kind == drill.Reading {
+					fmt.Fprintln(stdout, "Type the from and to squares (for example g1f3). q quits, ? hints, help shows this.")
+				} else {
+					fmt.Fprintln(stdout, "Type the move or square. q quits, ? hints, help shows this.")
+				}
 				continue
 			}
 			ms = int(time.Since(start).Milliseconds())
@@ -231,7 +236,7 @@ func runDrillLine(drills []drill.Drill, sessionID int64, st *store.Store, scanne
 		}
 
 		resolved, canonical := "", ""
-		if outcome != san.Rejected {
+		if outcome != san.Rejected || d.Kind == drill.Reading {
 			resolved = d.UCI
 			canonical = d.SAN
 		}
@@ -266,9 +271,15 @@ func printDrill(w io.Writer, d drill.Drill, index, total int) error {
 		fmt.Fprint(w, board.ASCIIMarked(pos, map[chess.Square]byte{d.Square: '?'}))
 	} else {
 		fmt.Fprint(w, board.ASCII(pos))
-		fmt.Fprintf(w, "Highlighted: %s -> %s\n", d.Move.S1(), d.Move.S2())
+		if d.Kind != drill.Reading {
+			fmt.Fprintf(w, "Highlighted: %s -> %s\n", d.Move.S1(), d.Move.S2())
+		}
 	}
-	fmt.Fprintln(w, d.Prompt())
+	if d.Kind == drill.Reading {
+		fmt.Fprintf(w, "Enter the from and to squares for %s (for example g1f3).\n", d.SAN)
+	} else {
+		fmt.Fprintln(w, d.Prompt())
+	}
 	return nil
 }
 
@@ -331,10 +342,10 @@ func printDrillSummary(w io.Writer, attempts []attempt) {
 		}
 		return sorted[i].class < sorted[j].class
 	})
-	fmt.Fprintf(w, "  worst class      %s (%d)\n", sorted[0].class, sorted[0].count)
+	fmt.Fprintf(w, "  worst class      %s (%d)\n", progress.ClassLabel(sorted[0].class), sorted[0].count)
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "  class                    errors")
 	for _, c := range sorted {
-		fmt.Fprintf(w, "  %-24s %d\n", c.class, c.count)
+		fmt.Fprintf(w, "  %-24s %d\n", progress.ClassLabel(c.class), c.count)
 	}
 }

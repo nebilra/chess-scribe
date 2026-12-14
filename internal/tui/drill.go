@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/corentings/chess/v2"
+
 	"github.com/patrix/chess-scribe/internal/complete"
 	"github.com/patrix/chess-scribe/internal/drill"
 	"github.com/patrix/chess-scribe/internal/game"
@@ -77,6 +79,9 @@ func DrillScreen(session *Session, drills []drill.Drill, noPixel bool, record Dr
 	var attempts []DrillAttempt
 	var current drill.Drill
 	var currentGame *game.Game
+	cursor := chess.NoSquare
+	selected := chess.NoSquare
+	hasSelected := false
 	index := 0
 	drillStart := time.Now()
 	done := false
@@ -93,7 +98,7 @@ func DrillScreen(session *Session, drills []drill.Drill, noPixel bool, record Dr
 			class = san.Unknown
 		}
 		resolved, canonical := "", ""
-		if outcome != san.Rejected {
+		if outcome != san.Rejected || current.Kind == drill.Reading {
 			resolved = current.UCI
 			canonical = current.SAN
 		}
@@ -185,6 +190,89 @@ func DrillScreen(session *Session, drills []drill.Drill, noPixel bool, record Dr
 		}
 	}
 
+	moveCursor := func(dx, dy int) {
+		if cursor == chess.NoSquare {
+			cursor = drillCursor(currentGame)
+		}
+		file := int(cursor.File()) + dx
+		rank := int(cursor.Rank()) + dy
+		if file < 0 {
+			file = 0
+		}
+		if file > 7 {
+			file = 7
+		}
+		if rank < 0 {
+			rank = 0
+		}
+		if rank > 7 {
+			rank = 7
+		}
+		cursor = chess.NewSquare(chess.File(file), chess.Rank(rank))
+		message = ""
+		messageStyle = styleNone
+	}
+
+	handleReading := func(k Key) {
+		switch k.Code {
+		case KeyCtrlC, KeyCtrlD:
+			quit = true
+			return
+		case KeyUp:
+			moveCursor(0, 1)
+			return
+		case KeyDown:
+			moveCursor(0, -1)
+			return
+		case KeyLeft:
+			moveCursor(-1, 0)
+			return
+		case KeyRight:
+			moveCursor(1, 0)
+			return
+		case KeyBackspace:
+			if hasSelected {
+				hasSelected = false
+				selected = chess.NoSquare
+				message = ""
+				messageStyle = styleNone
+			}
+			return
+		case KeyEnter:
+			pos := currentGame.Position()
+			if !hasSelected {
+				piece := pos.Board().Piece(cursor)
+				if piece.Type() == chess.NoPieceType || piece.Color() != pos.Turn() {
+					message = "Pick a piece of the side to move."
+					messageStyle = styleAmber
+					return
+				}
+				selected = cursor
+				hasSelected = true
+				message = "Now choose the destination."
+				messageStyle = styleDim
+				return
+			}
+			if cursor == selected {
+				hasSelected = false
+				selected = chess.NoSquare
+				message = ""
+				messageStyle = styleNone
+				return
+			}
+			from := selected
+			raw := from.String() + cursor.String()
+			hasSelected = false
+			selected = chess.NoSquare
+			finalize(raw, current.GradeUCI(raw), int(time.Since(drillStart).Milliseconds()), hintLevel)
+			return
+		case KeyRune:
+			if k.Rune == '?' {
+				askHint()
+			}
+		}
+	}
+
 	updateSettle := func() {
 		settle.Stop()
 		message = ""
@@ -210,6 +298,10 @@ func DrillScreen(session *Session, drills []drill.Drill, noPixel bool, record Dr
 			if k.Code == KeyEnter || (k.Code == KeyRune && k.Rune == ' ') {
 				done = true
 			}
+			return
+		}
+		if current.Kind == drill.Reading {
+			handleReading(k)
 			return
 		}
 		switch k.Code {
@@ -263,6 +355,9 @@ func DrillScreen(session *Session, drills []drill.Drill, noPixel bool, record Dr
 			messageStyle: messageStyle,
 			hintText:     hintText,
 			review:       review,
+			cursor:       cursor,
+			selected:     selected,
+			hasSelected:  hasSelected,
 			stats:        stats,
 		}))
 	}
@@ -282,6 +377,12 @@ func DrillScreen(session *Session, drills []drill.Drill, noPixel bool, record Dr
 		pending = nil
 		review = false
 		done = false
+		cursor = chess.NoSquare
+		selected = chess.NoSquare
+		hasSelected = false
+		if current.Kind == drill.Reading {
+			cursor = drillCursor(currentGame)
+		}
 		drillStart = time.Now()
 		settle.Stop()
 
@@ -303,6 +404,22 @@ func DrillScreen(session *Session, drills []drill.Drill, noPixel bool, record Dr
 
 	settle.Stop()
 	return attempts, exitCode, nil
+}
+
+func drillCursor(g *game.Game) chess.Square {
+	if g != nil {
+		pos := g.Position()
+		for rank := chess.Rank1; rank <= chess.Rank8; rank++ {
+			for file := chess.FileA; file <= chess.FileH; file++ {
+				square := chess.NewSquare(file, rank)
+				piece := pos.Board().Piece(square)
+				if piece.Type() != chess.NoPieceType && piece.Color() == pos.Turn() {
+					return square
+				}
+			}
+		}
+	}
+	return chess.A1
 }
 
 // drillReady reports whether the answer is complete enough to auto-submit.

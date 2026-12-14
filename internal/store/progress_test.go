@@ -268,3 +268,63 @@ func TestSessionReplayableAfterRetry(t *testing.T) {
 		t.Fatalf("retried session replayable = %v, %v", replayable, err)
 	}
 }
+
+func TestProgressModesAndCleanSheets(t *testing.T) {
+	st, err := Open(t.TempDir() + "/scribe.db")
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+
+	free := testSession(t, st)
+	record(t, st, free, san.Exact, "", "e2e4", "e4")
+	if err := st.EndGame(free, "win", 0); err != nil {
+		t.Fatal(err)
+	}
+
+	cleanSheet, err := st.StartSession(Session{
+		Mode:     "play",
+		Variant:  "score-sheet",
+		StartFEN: "fen",
+		Level:    5,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	record(t, st, cleanSheet, san.Exact, "", "d2d4", "d4")
+	if err := st.EndGame(cleanSheet, "win", 0); err != nil {
+		t.Fatal(err)
+	}
+
+	failedSheet, err := st.StartSession(Session{
+		Mode:     "play",
+		Variant:  "score-sheet",
+		StartFEN: "fen",
+		Level:    5,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	record(t, st, failedSheet, san.Rejected, san.ChessError, "", "")
+	if err := st.EndGame(failedSheet, "loss", 3); err != nil {
+		t.Fatal(err)
+	}
+
+	progress, err := st.Progress(time.Now().UTC().Add(time.Second))
+	if err != nil {
+		t.Fatalf("Progress: %v", err)
+	}
+	if progress.Current.CleanSheets != 1 {
+		t.Errorf("clean sheets = %d, want 1", progress.Current.CleanSheets)
+	}
+	if progress.CurrentModes.FreePlay.Games != 1 || progress.CurrentModes.FreePlay.Exact != 1 {
+		t.Errorf("free play modes = %+v", progress.CurrentModes.FreePlay)
+	}
+	sheet := progress.CurrentModes.ScoreSheet
+	if sheet.Games != 2 || sheet.CleanSheets != 1 {
+		t.Errorf("score sheet modes = %+v", sheet)
+	}
+	if sheet.Accepted != 1 || sheet.Exact != 1 || sheet.Errors != 1 {
+		t.Errorf("score sheet submissions = %+v", sheet)
+	}
+}

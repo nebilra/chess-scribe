@@ -56,43 +56,45 @@ func renderHelpView(width, height int) string {
 		"Nf3     knight move",
 		"exd5    pawn capture",
 		"O-O     castle",
-		"e8=Q+   promotion with check",
+		"e8=Q+   promotion",
 		"Nbd2    disambiguation",
 		"",
-		"Complete moves submit after a short pause.",
-		"Enter submits immediately.",
+		"Complete moves auto-submit.",
+		"Enter submits at once.",
 	}
 	drawHelpLines(c, left, top, width/2-4, lines)
 
 	lines = []string{
 		"KEYS",
 		"Enter       submit",
-		"?           hint (Free Play)",
-		"u           take back (Free Play)",
-		"↑           recall the last input",
-		"PgUp/PgDn   scroll the move list",
-		"Ctrl-U      clear the input",
-		"Esc         pause menu",
+		"?           hint",
+		"u           take back",
+		"↑           recall input",
+		"PgUp/PgDn   scroll moves",
+		"Ctrl-U      clear",
+		"Esc         pause",
 		"Ctrl-C      quit",
+		"j/k         select",
 	}
 	drawHelpLines(c, right, top, width-right-2, lines)
 
-	modeY := top + 11
-	if modeY < height-4 {
+	modeY := top + 10
+	modes := []string{
+		"Free Play    a game. mistakes are coaching.",
+		"Score Sheet  three strikes. no hints or takebacks.",
+		"Sprint       60 seconds of notation. 100 a move, +10 per streak.",
+		"Daily        one date-seeded sheet a day.",
+		"Drill        targeted practice, including reading.",
+		"Progress     your last 30 days and per-mode splits.",
+	}
+	if modeY < height-4 && modeY+1+len(modes) <= height-2 {
 		c.text(2, modeY, "MODES", styleHeader)
-		modes := []string{
-			"Free Play    a game. mistakes are coaching.",
-			"Score Sheet  three strikes. no hints or takebacks.",
-			"Sprint       60 seconds of notation. 100 a move, +10 per streak.",
-			"Drill        targeted practice.",
-			"Progress     your last 30 days.",
-		}
 		for i, line := range modes {
 			c.textN(2, modeY+1+i, width-4, line, styleNone)
 		}
 	}
 
-	c.textN(1, height-2, width-2, "Moves are typed in SAN; lower case and zeros for castling are accepted.", styleDim)
+	c.textN(1, height-2, width-2, "SAN is lower case; zeros work for castling.", styleDim)
 	c.textN(1, height-1, width-2, "Esc or q returns.", styleDim)
 	return c.String()
 }

@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/corentings/chess/v2"
+
 	"github.com/patrix/chess-scribe/internal/drill"
 	"github.com/patrix/chess-scribe/internal/game"
 	"github.com/patrix/chess-scribe/internal/san"
@@ -42,6 +44,9 @@ type drillViewState struct {
 	messageStyle  style
 	hintText      string
 	review        bool
+	cursor        chess.Square
+	selected      chess.Square
+	hasSelected   bool
 	stats         drillStats
 }
 
@@ -54,7 +59,7 @@ func renderDrillView(v drillViewState) string {
 	}
 
 	l := computeLayout(v.width, v.height)
-	state := drillBoardState(v.game, v.drill)
+	state := drillBoardState(v.game, v.drill, v.review, v.cursor, v.selected, v.hasSelected)
 
 	boardView := viewState{game: v.game, pixel: v.pixel}
 	header := fmt.Sprintf("DRILL · %s · %d/%d · %s to move",
@@ -70,7 +75,7 @@ func renderDrillView(v drillViewState) string {
 		hintText:    v.hintText,
 	})
 	drawDrillStatus(c, l, v)
-	drawDrillHelp(c, l, v.review, v.index+1 >= v.total)
+	drawDrillHelp(c, l, v)
 	return c.String()
 }
 
@@ -79,11 +84,17 @@ type drillPanelLine struct {
 	style style
 }
 
-func drillBoardState(g *game.Game, d drill.Drill) boardState {
+func drillBoardState(g *game.Game, d drill.Drill, review bool, cursor, selected chess.Square, hasSelected bool) boardState {
 	state := analyzeBoard(g)
-	if d.Kind == drill.Coordinate {
+	switch {
+	case d.Kind == drill.Coordinate:
 		state.mark = d.Square
-	} else if d.Move != nil {
+	case d.Kind == drill.Reading && !review:
+		state.mark = cursor
+		if hasSelected {
+			state.lastFrom = selected
+		}
+	case d.Move != nil:
 		state.lastFrom = d.Move.S1()
 		state.lastTo = d.Move.S2()
 	}
@@ -125,6 +136,8 @@ func drawDrillPanel(c *canvas, l layout, v drillViewState) {
 		)
 	} else if v.message != "" {
 		lines = append(lines, drillPanelLine{v.message, v.messageStyle})
+	} else if v.drill.Kind == drill.Reading {
+		lines = append(lines, drillPanelLine{"Pick the piece, then its destination.", styleDim})
 	} else {
 		lines = append(lines, drillPanelLine{"Answers submit automatically.", styleDim})
 	}
@@ -153,19 +166,32 @@ func reviewPrompt(index, total int) string {
 }
 
 func drawDrillStatus(c *canvas, l layout, v drillViewState) {
-	text := fmt.Sprintf("exact %d · inexact %d · corrected %d · rejected %d · %d/%d",
+	stats := fmt.Sprintf("exact %d · inexact %d · corrected %d · rejected %d · %d/%d",
 		v.stats.exact, v.stats.inexact, v.stats.corrected, v.stats.rejected, v.stats.done, v.total)
-	c.textN(1, l.statusY, v.width-2, text, styleDim)
+	if v.drill.Kind == drill.Reading && !v.review {
+		where := "cursor " + v.cursor.String()
+		if v.hasSelected {
+			where = "from " + v.selected.String() + " · pick destination"
+		}
+		c.textN(1, l.statusY, v.width-2, where+" · "+stats, styleCyan)
+		return
+	}
+	c.textN(1, l.statusY, v.width-2, stats, styleDim)
 }
 
-func drawDrillHelp(c *canvas, l layout, review, last bool) {
-	if review {
+func drawDrillHelp(c *canvas, l layout, v drillViewState) {
+	if v.review {
 		next := "Enter next drill · Ctrl-C ends the drill"
-		if last {
+		if v.index+1 >= v.total {
 			next = "Enter to finish · Ctrl-C ends the drill"
 		}
 		c.text(1, l.help1Y, next, styleDim)
 		c.text(1, l.help2Y, "The answer is shown in the input panel.", styleDim)
+		return
+	}
+	if v.drill.Kind == drill.Reading {
+		c.text(1, l.help1Y, "↑↓←→ move · Enter select · Backspace cancels", styleDim)
+		c.text(1, l.help2Y, "? hint · Ctrl-C ends the drill", styleDim)
 		return
 	}
 	c.text(1, l.help1Y, "? hint · Enter submits · Backspace edits", styleDim)
@@ -177,10 +203,14 @@ func kindLabel(kind drill.Kind) string {
 }
 
 func drillPlaceholder(d drill.Drill) string {
-	if d.Kind == drill.Coordinate {
+	switch d.Kind {
+	case drill.Coordinate:
 		return "Type a square."
+	case drill.Reading:
+		return "Pick the piece, then its destination."
+	default:
+		return "Type the move."
 	}
-	return "Type the move."
 }
 
 func drillVerdict(d drill.Drill, result san.Result, outcome san.Outcome) (string, style) {
