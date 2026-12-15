@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"fmt"
 	"math/rand"
 	"strings"
 	"testing"
@@ -156,15 +155,22 @@ func TestCoordinateDrillMarksSquare(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	text := renderDrillView(drillViewState{width: 80, height: 24, game: g, drill: d, total: 1})
-	if !strings.Contains(text, styleSeq(styleHighlight)) {
+	text := renderDrillCanvas(drillViewState{width: 80, height: 24, game: g, drill: d, total: 1})
+	frame, ok := boardFrameFor(computeLayout(80, 24), viewState{})
+	if !ok {
+		t.Fatal("no text board")
+	}
+	x, y := frame.squareOrigin(2, 5, false)
+	if text.cells[y*text.w+x].bg == boardSquareColor(2, 5, false, false, false) {
 		t.Fatal("text board does not mark the coordinate square")
 	}
 
+	previous := activeProfile
+	activeProfile = colorTrue
+	t.Cleanup(func() { activeProfile = previous })
 	pixel := renderDrillView(drillViewState{width: 140, height: 42, game: g, drill: d, total: 1, pixel: true})
-	want := squarePixelColor(2, 5, true, false)
-	seq := fmt.Sprintf("\x1b[0;38;2;%d;%d;%dm\x1b[48;2;%d;%d;%dm",
-		want.r, want.g, want.b, want.r, want.g, want.b)
+	want := squarePixelColor(2, 5, false, true, false)
+	seq := (paint{fg: want, bg: want}).seq()
 	if !strings.Contains(pixel, seq) {
 		t.Fatal("pixel board does not tint the coordinate square")
 	}

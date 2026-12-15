@@ -135,6 +135,7 @@ func Play(session *Session, g *game.Game, cfg PlayConfig) (PlayOutcome, error) {
 	messageStyle := styleNone
 	engineText := ""
 	hintText := ""
+	spinnerFrame := 0
 	var stats tally
 	var mistakes []Mistake
 	historyScroll := 0
@@ -150,6 +151,8 @@ func Play(session *Session, g *game.Game, cfg PlayConfig) (PlayOutcome, error) {
 	var hintMove *chess.Move
 	hintSAN := ""
 	hintPly := -1
+	hintFrom := chess.NoSquare
+	hintTo := chess.NoSquare
 	strikes := 0
 	paused := false
 	pauseIndex := 0
@@ -202,6 +205,21 @@ func Play(session *Session, g *game.Game, cfg PlayConfig) (PlayOutcome, error) {
 		hintSAN = ""
 		hintText = ""
 		hintPly = -1
+		hintFrom = chess.NoSquare
+		hintTo = chess.NoSquare
+	}
+	// The board only echoes as much of the hint as the text has already said:
+	// the piece at level 1, its origin at level 2, the whole move at level 3.
+	updateHintSquares := func() {
+		hintFrom = chess.NoSquare
+		hintTo = chess.NoSquare
+		if hintMove == nil || hintLevel < 2 {
+			return
+		}
+		hintFrom = hintMove.S1()
+		if hintLevel >= 3 {
+			hintTo = hintMove.S2()
+		}
 	}
 	recordMistake := func(typed string, res san.Result) {
 		if typed == "" {
@@ -488,6 +506,7 @@ func Play(session *Session, g *game.Game, cfg PlayConfig) (PlayOutcome, error) {
 		if text, ok := hint.Move(g.Position(), hintMove, hintSAN, hintLevel); ok {
 			hintText = text
 		}
+		updateHintSquares()
 	}
 
 	takeBack := func() {
@@ -544,10 +563,7 @@ func Play(session *Session, g *game.Game, cfg PlayConfig) (PlayOutcome, error) {
 	scrollHistory := func(delta int) {
 		w, h := session.Size()
 		l := computeLayout(w, h)
-		visible := l.history.h - 3
-		if visible < 1 {
-			visible = 1
-		}
+		visible := historyVisible(l)
 		rows := (len(g.History()) + 1) / 2
 		offset, maxScroll := historyWindow(rows, visible, historyScroll, historyAuto)
 		offset += delta
@@ -786,7 +802,10 @@ func Play(session *Session, g *game.Game, cfg PlayConfig) (PlayOutcome, error) {
 			level:         cfg.Level,
 			pixel:         pixel,
 			flipped:       flipped,
-			thinking:      thinking,
+			player:        player,
+			playerKnown:   true,
+			thinking:      thinking || hintBusy,
+			spinner:       spinnerFrames[spinnerFrame%len(spinnerFrames)],
 			strikes:       strikes,
 			maxStrikes:    maxStrikes(mode),
 			buffer:        buffer,
@@ -794,12 +813,18 @@ func Play(session *Session, g *game.Game, cfg PlayConfig) (PlayOutcome, error) {
 			messageStyle:  messageStyle,
 			hintText:      hintText,
 			engineText:    engineText,
+			hintFrom:      hintFrom,
+			hintTo:        hintTo,
 			stats:         stats,
 			historyScroll: historyScroll,
 			historyAuto:   historyAuto,
+			pending:       pending != nil,
 			pause:         pause,
 		}))
 	}
+
+	ticker := time.NewTicker(110 * time.Millisecond)
+	defer ticker.Stop()
 
 	if g.Turn() != player {
 		startEngine()
@@ -818,6 +843,11 @@ func Play(session *Session, g *game.Game, cfg PlayConfig) (PlayOutcome, error) {
 			handleKey(k)
 		case <-settle.C():
 			submit(false)
+		case <-ticker.C:
+			if !thinking && !hintBusy {
+				continue
+			}
+			spinnerFrame++
 		case r := <-engineCh:
 			engineBusy = false
 			thinking = false
@@ -856,6 +886,7 @@ func Play(session *Session, g *game.Game, cfg PlayConfig) (PlayOutcome, error) {
 				if text, ok := hint.Move(g.Position(), hintMove, hintSAN, hintLevel); ok {
 					hintText = text
 				}
+				updateHintSquares()
 			}
 		case <-session.Resizes():
 		}
@@ -959,12 +990,7 @@ func boardResult(g *game.Game, player chess.Color) string {
 
 func historyPage(session *Session) int {
 	w, h := session.Size()
-	l := computeLayout(w, h)
-	page := l.history.h - 3
-	if page < 1 {
-		return 1
-	}
-	return page
+	return historyVisible(computeLayout(w, h))
 }
 
 // needsSuffixGrace holds back an automatic submission when the typed move is

@@ -164,12 +164,21 @@ func renderDailyIntro(width, height int, opts DailyOptions) string {
 		return c.String()
 	}
 
-	drawGlyphs(c, (width-glyphWidth("DAILY"))/2, 1, "DAILY", styleHeader)
-	c.centered(7, "one sheet a day. keep the streak.", styleDim)
+	scale := 1
+	if height >= 30 && width >= 60 {
+		scale = 2
+	}
+	wmW := wordmarkWidth("DAILY", scale)
+	drawWordmark(c, (width-wmW)/2, 1, "DAILY", scale, styleHeader)
+	tagY := 2 + 5*scale
+	c.centered(tagY, "one sheet a day. keep the streak.", styleDim)
 
+	topY := tagY + 3
 	left := 4
-	right := width/2 + 2
-	topY := 11
+	leftW := width/2 - 6
+	if leftW < 22 {
+		leftW = 22
+	}
 	lines := []string{
 		"Sixty seconds of notation.",
 		"",
@@ -179,29 +188,39 @@ func renderDailyIntro(width, height int, opts DailyOptions) string {
 		"Clock starts on first key.",
 	}
 	for i, line := range lines {
-		c.textN(left, topY+i, width/2-6, line, styleNone)
+		if line == "" {
+			continue
+		}
+		c.textN(left, topY+i, leftW, line, styleNone)
 	}
 
-	boxW := width - right - 2
-	c.box(right, topY-1, boxW, 7, styleDim)
+	right := width/2 + 1
+	boxW := width - right - 3
+	if boxW < 20 {
+		boxW = 20
+	}
+	c.fill(right, topY-1, boxW, 8, activeTheme.surface)
+	c.box(right, topY-1, boxW, 8, styleLine)
+	c.background(activeTheme.surface)
 	c.text(right+2, topY-1, " TODAY ", styleHeader)
 	c.textN(right+2, topY+1, boxW-4, opts.Date.Format("Mon 2 Jan 2006"), styleNone)
 	if opts.Completed != nil {
 		c.textN(right+2, topY+2, boxW-4, "played · "+formatInt(opts.Completed.Score)+" points", styleGreen)
 	} else {
-		c.textN(right+2, topY+2, boxW-4, "unplayed", styleCyan)
+		c.textN(right+2, topY+2, boxW-4, "unplayed", styleAccent)
 	}
 	c.textN(right+2, topY+3, boxW-4, fmt.Sprintf("streak %d %s", opts.Streak, plural(opts.Streak, "day", "days")), styleDim)
-	c.textN(right+2, topY+4, boxW-4, "best "+formatInt(opts.Best), styleDim)
+	c.textN(right+2, topY+4, boxW-4, "best "+formatInt(opts.Best), styleFaint)
+	c.background(activeTheme.background)
 
 	footer := "Enter play · Esc back · q quit"
 	if opts.Completed != nil {
-		c.textN(2, height-2, width-4, "Today is done. Come back tomorrow, or use Sprint for practice.", styleDim)
+		c.textN(1, height-2, width-2, "Today is done. Come back tomorrow, or use Sprint for practice.", styleDim)
 		footer = "Enter or Esc back · q quit"
 	} else {
-		c.textN(2, height-2, width-4, "60 seconds · one scored run · exact answers build the streak", styleDim)
+		c.textN(1, height-2, width-2, "60 seconds · one scored run · exact answers build the streak", styleFaint)
 	}
-	c.textN(2, height-1, width-4, footer, styleDim)
+	c.textN(1, height-1, width-2, footer, styleFaint)
 	return c.String()
 }
 
@@ -215,37 +234,43 @@ func renderDailyResult(width, height int, date time.Time, outcome sprintOutcome,
 
 	c.text(2, 0, "DAILY SHEET · "+date.Format("Mon 2 Jan"), styleHeader)
 	if summary.NewBest {
-		c.textN(width-20, 0, 18, "★ NEW BEST", styleGreen)
+		c.textRight(width-2, 0, "★ NEW BEST", styleGreen)
 	}
 
 	score := outcome.score
 	scoreText := formatInt(score.Score)
-	if glyphWidth(scoreText) <= width/2-6 {
-		drawGlyphs(c, 4, 2, scoreText, styleCyan)
-	} else {
-		c.text(4, 2, scoreText, styleBold)
+	scale := 1
+	if height >= 30 && glyphWidth(scoreText)*2 <= width/2-6 {
+		scale = 2
 	}
-	c.text(4, 8, "score", styleDim)
-	c.text(4, 10, fmt.Sprintf("%d exact · %d %s", score.Exact, score.Misses, plural(score.Misses, "miss", "misses")), styleNone)
-	c.text(4, 11, fmt.Sprintf("best streak %d · %s", score.BestStreak, sprintClock(score.Duration)), styleDim)
-	drawSprintMisses(c, 4, 14, width/2-6, outcome.misses)
+	drawWordmark(c, 3, 2, scoreText, scale, styleHeader)
+	scoreY := 2 + 5*scale
+	c.text(3, scoreY+1, "score", styleFaint)
+	c.text(3, scoreY+3, fmt.Sprintf("%d exact · %d %s", score.Exact, score.Misses, plural(score.Misses, "miss", "misses")), styleNone)
+	c.text(3, scoreY+4, fmt.Sprintf("best streak %d · %s", score.BestStreak, sprintClock(score.Duration)), styleDim)
+	drawSprintMisses(c, 3, scoreY+7, width/2-5, outcome.misses)
 
-	right := width/2 + 4
-	boxW := width - right - 2
-	c.box(right, 2, boxW, 8, styleDim)
+	right := width/2 + 2
+	boxW := width - right - 3
+	if boxW < 20 {
+		boxW = 20
+	}
+	c.fill(right, 2, boxW, 8, activeTheme.surface)
+	c.box(right, 2, boxW, 8, styleLine)
+	c.background(activeTheme.surface)
 	c.text(right+2, 2, " DAILY ", styleHeader)
 	c.textN(right+2, 4, boxW-4, fmt.Sprintf("streak %d %s", summary.Streak, plural(summary.Streak, "day", "days")), styleBold)
 	c.textN(right+2, 5, boxW-4, "best "+formatInt(summary.Best), styleDim)
 	if saved {
 		c.textN(right+2, 7, boxW-4, "Saved to today's sheet.", styleGreen)
 	}
+	c.background(activeTheme.background)
 
-	status := "Enter home · q quit"
 	if note != "" {
-		c.textN(2, height-2, width-4, note, styleRed)
+		c.textN(1, height-2, width-2, note, styleRed)
 	} else {
-		c.textN(2, height-2, width-4, "One scored daily run is enough. Sprint is always open for practice.", styleDim)
+		c.textN(1, height-2, width-2, "One scored daily run is enough. Sprint is always open for practice.", styleFaint)
 	}
-	c.textN(2, height-1, width-4, status, styleDim)
+	c.textN(1, height-1, width-2, "Enter home · q quit", styleFaint)
 	return c.String()
 }

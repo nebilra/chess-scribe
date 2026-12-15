@@ -44,6 +44,7 @@ func runOneGame(session *tui.Session, st *store.Store, settings tui.GameSettings
 	}
 	player := settings.PlayerColor
 
+	tui.Loading(session, "STARTING STOCKFISH", fmt.Sprintf("level %d · preparing a game", settings.Level))
 	eng, err := engine.New(opts.enginePath, settings.Level)
 	if err != nil {
 		_ = tui.Notice(session, "STOCKFISH UNAVAILABLE", err.Error())
@@ -163,6 +164,7 @@ func runOneGame(session *tui.Session, st *store.Store, settings tui.GameSettings
 		Level:          settings.Level,
 		Pixel:          tui.PixelEnabled(opts.noPixel),
 		Flipped:        outcome.Flipped,
+		Player:         player,
 		Title:          title,
 		Subtitle:       subtitle,
 		Stats:          outcome.Stats,

@@ -7,13 +7,6 @@ import (
 	"github.com/patrix/chess-scribe/internal/progress"
 )
 
-const (
-	progressMetricsY = 1
-	progressMetricsH = 6
-	progressModesY   = progressMetricsY + progressMetricsH
-	progressModesH   = 5
-)
-
 type progressViewState struct {
 	width, height int
 	report        progress.Report
@@ -29,15 +22,18 @@ func renderProgressView(v progressViewState) string {
 	}
 
 	l := computeLayout(v.width, v.height)
-	c.text(2, 0, "PROGRESS", styleHeader)
+	drawHeader(c, l, "PROGRESS", "the last 30 days, against the 30 before", "read only", styleFaint)
+	c.fill(0, l.contentY, v.width, l.contentH, activeTheme.surface)
+	c.background(activeTheme.surface)
+	defer c.background(activeTheme.background)
 
-	boxW := v.width - 4
-	c.box(2, progressMetricsY, boxW, progressMetricsH, styleDim)
-	c.text(4, progressMetricsY, " LAST 30 DAYS ", styleHeader)
-
-	innerX := 4
-	innerW := boxW - 4
-	rowY := progressMetricsY + 1
+	top := l.contentY
+	x := 2
+	w := v.width - 4
+	drawSection(c, x, top, w, "last 30 days")
+	innerX := x
+	innerW := w
+	rowY := top + 2
 	drawProgressMetric(c, innerX, rowY, innerW, "exact rate", v.report.Exact.Value,
 		v.report.Exact.Trend, progressTrendStyle(v.report.Exact.Trend, true), v.report.Exact.Sample)
 	drawProgressMetric(c, innerX, rowY+1, innerW, "errors / 100", v.report.Errors.Value,
@@ -46,46 +42,49 @@ func renderProgressView(v progressViewState) string {
 		v.report.Drill.Trend, progressTrendStyle(v.report.Drill.Trend, false), v.report.Drill.Sample)
 	drawProgressMetric(c, innerX, rowY+3, innerW, "games completed", fmt.Sprintf("%d", v.report.GamesCompleted),
 		"", styleDim, "")
-	drawProgressModes(c, v)
-	drawProgressClasses(c, v)
 
-	c.textN(1, l.statusY, v.width-2, "Read-only report · values come from the submission log.", styleDim)
-	c.text(1, l.help1Y, "↑/↓ or j/k scroll classes · q or Esc returns", styleDim)
-	c.text(1, l.help2Y, "Trends compare the last 30 days with the 30 before.", styleDim)
+	modesY := top + 6
+	drawSection(c, x, modesY, w, "by mode")
+	drawProgressModes(c, v, x, modesY+2, w)
+	classesY := top + 12
+	drawProgressClasses(c, v, x, classesY, w, l.contentY+l.contentH)
+
+	drawFooter(c, l, "Trends compare the last 30 days with the 30 before.", "", "↑/↓ or j/k scroll classes · q or Esc returns")
 	return c.String()
 }
 
 func drawProgressMetric(c *canvas, x, y, w int, label, value, trend string, trendStyle style, sample string) {
-	c.textN(x, y, 18, label, styleNone)
-	c.textN(x+18, y, 6, fmt.Sprintf("%6s", value), styleBold)
+	labelW := 18
+	c.textN(x, y, labelW, label, styleFaint)
+	c.textN(x+labelW, y, 7, fmt.Sprintf("%6s", value), styleBold)
 	if trend != "" {
-		c.textN(x+26, y, 14, trend, trendStyle)
+		c.textN(x+labelW+8, y, 12, trend, trendStyle)
 	}
-	if sample != "" {
-		c.textN(x+41, y, w-41, sample, styleDim)
+	if sample != "" && w > 42 {
+		c.textN(x+labelW+22, y, w-(labelW+22), sample, styleFaint)
 	}
 }
 
-func drawProgressClasses(c *canvas, v progressViewState) {
-	box := progressClassRect(v.width, v.height)
-	c.box(box.x, box.y, box.w, box.h, styleDim)
-	if box.h < 4 {
+func drawProgressClasses(c *canvas, v progressViewState, x, y, w, bottom int) {
+	drawSection(c, x, y, w, "error classes")
+	headerY := y + 1
+	if headerY >= bottom {
 		return
 	}
-	c.text(box.x+2, box.y, " CLASSES ", styleHeader)
-
-	innerX := box.x + 2
-	innerW := box.w - 4
-	c.textN(innerX, box.y+1, 24, "class", styleDim)
-	c.textN(innerX+25, box.y+1, 6, "errors", styleDim)
-	c.textN(innerX+34, box.y+1, innerW-34, "trend", styleDim)
+	height := bottom - y
+	c.textN(x, headerY, 26, "CLASS", styleFaint)
+	c.textN(x+27, headerY, 7, "ERRORS", styleFaint)
+	c.textN(x+36, headerY, 8, "TREND", styleFaint)
+	if w > 48 {
+		c.textN(x+46, headerY, w-46, "NOTE", styleFaint)
+	}
 
 	if len(v.report.Classes) == 0 {
-		c.textN(innerX, box.y+2, innerW, "No errors recorded in the last 30 days.", styleDim)
+		c.textN(x, headerY+1, w, "No errors recorded in the last 30 days.", styleGreen)
 		return
 	}
 
-	visible := box.h - 3
+	visible := height - 3
 	if visible < 1 {
 		visible = 1
 	}
@@ -96,56 +95,54 @@ func drawProgressClasses(c *canvas, v progressViewState) {
 			break
 		}
 		row := v.report.Classes[index]
-		y := box.y + 2 + i
-		c.textN(innerX, y, 24, row.Label, styleNone)
-		c.textN(innerX+25, y, 6, fmt.Sprintf("%6d", row.Count), styleNone)
-		c.textN(innerX+34, y, 1, row.Trend, progressTrendStyle(row.Trend, false))
-		if row.Note != "" {
-			c.textN(innerX+38, y, innerW-38, row.Note, styleDim)
+		y := headerY + 1 + i
+		c.textN(x, y, 26, row.Label, styleNone)
+		c.textN(x+27, y, 7, fmt.Sprintf("%6d", row.Count), styleNone)
+		c.textN(x+36, y, 2, row.Trend, progressTrendStyle(row.Trend, false))
+		if row.Note != "" && w > 48 {
+			c.textN(x+46, y, w-46, row.Note, styleFaint)
 		}
 	}
 
 	if maxScroll > 0 {
+		indicator := fmt.Sprintf("%d/%d", offset+1, maxScroll+1)
+		c.textN(x+w-len(indicator), y, len(indicator), indicator, styleFaint)
 		if offset > 0 {
-			c.set(box.x+box.w-3, box.y, '↑', styleDim)
+			c.set(x+w-len(indicator)-2, y, '↑', styleFaint)
 		}
 		if offset < maxScroll {
-			c.set(box.x+box.w-3, box.y+box.h-1, '↓', styleDim)
+			c.set(x+w-len(indicator)-2, y, '↓', styleFaint)
 		}
 	}
 }
 
-func drawProgressModes(c *canvas, v progressViewState) {
-	c.box(2, progressModesY, v.width-4, progressModesH, styleDim)
-	c.text(4, progressModesY, " BY MODE ", styleHeader)
-	innerX := 4
-	innerW := v.width - 8
-	c.textN(innerX, progressModesY+1, 14, "mode", styleDim)
-	c.textN(innerX+15, progressModesY+1, 6, "exact", styleDim)
-	c.textN(innerX+23, progressModesY+1, 6, "games", styleDim)
-	c.textN(innerX+31, progressModesY+1, 10, "errors/100", styleDim)
-	c.textN(innerX+43, progressModesY+1, innerW-43, "clean", styleDim)
+func drawProgressModes(c *canvas, v progressViewState, x, y, w int) {
+	c.textN(x, y, 14, "MODE", styleFaint)
+	c.textN(x+15, y, 7, "EXACT", styleFaint)
+	c.textN(x+23, y, 7, "GAMES", styleFaint)
+	c.textN(x+31, y, 11, "ERR/100", styleFaint)
+	c.textN(x+43, y, 9, "clean", styleFaint)
 	for i, row := range v.report.Modes {
 		if i >= 2 {
 			break
 		}
-		y := progressModesY + 2 + i
-		c.textN(innerX, y, 14, row.Label, styleNone)
-		c.textN(innerX+15, y, 6, fmt.Sprintf("%6s", row.Exact), styleBold)
-		c.textN(innerX+23, y, 6, fmt.Sprintf("%6d", row.Games), styleNone)
-		c.textN(innerX+31, y, 10, fmt.Sprintf("%10s", row.Errors), styleNone)
+		rowY := y + 1 + i
+		c.textN(x, rowY, 14, row.Label, styleNone)
+		c.textN(x+15, rowY, 7, fmt.Sprintf("%6s", row.Exact), styleBold)
+		c.textN(x+23, rowY, 7, fmt.Sprintf("%6d", row.Games), styleNone)
+		c.textN(x+31, rowY, 11, fmt.Sprintf("%10s", row.Errors), styleNone)
 		clean := "—"
 		if row.CleanSheets > 0 {
 			clean = fmt.Sprintf("%d", row.CleanSheets)
 		}
-		c.textN(innerX+43, y, innerW-43, clean, styleDim)
+		c.textN(x+43, rowY, 9, clean, styleFaint)
 	}
 }
 
 func progressClassRect(width, height int) rect {
 	l := computeLayout(width, height)
-	y := progressModesY + progressModesH
-	return rect{x: 2, y: y, w: width - 4, h: l.contentH - y}
+	classesY := l.contentY + 12
+	return rect{x: 2, y: classesY, w: width - 4, h: l.contentY + l.contentH - classesY}
 }
 
 func progressClassWindow(width, height, scroll, total int) (int, int) {
@@ -172,6 +169,6 @@ func progressTrendStyle(trend string, upGood bool) style {
 		}
 		return styleGreen
 	default:
-		return styleDim
+		return styleFaint
 	}
 }

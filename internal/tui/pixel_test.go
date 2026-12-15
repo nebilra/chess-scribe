@@ -100,10 +100,11 @@ func TestAllTwelvePiecesRenderPixels(t *testing.T) {
 		for _, color := range []chess.Color{chess.White, chess.Black} {
 			for _, pieceType := range chess.PieceTypes() {
 				c := newCanvas(tier.w, (tier.h+1)/2)
-				drawPixelPiece(c, 0, 0, chess.NewPiece(pieceType, color), tier, rackBack)
+				bg := rgb{0x11, 0x22, 0x33}
+				drawPixelPiece(c, 0, 0, chess.NewPiece(pieceType, color), tier, bg)
 				visible := 0
 				for _, cell := range c.cells {
-					if cell.fg != rackBack || cell.bg != rackBack {
+					if cell.fg != bg || cell.bg != bg {
 						visible++
 					}
 				}
@@ -129,8 +130,9 @@ func TestWhiteAndBlackPiecesTintDifferently(t *testing.T) {
 	tier := activePieceTheme.tiers[len(activePieceTheme.tiers)-1]
 	white := newCanvas(tier.w, (tier.h+1)/2)
 	black := newCanvas(tier.w, (tier.h+1)/2)
-	drawPixelPiece(white, 0, 0, chess.NewPiece(chess.King, chess.White), tier, rackBack)
-	drawPixelPiece(black, 0, 0, chess.NewPiece(chess.King, chess.Black), tier, rackBack)
+	bg := rgb{0x11, 0x22, 0x33}
+	drawPixelPiece(white, 0, 0, chess.NewPiece(chess.King, chess.White), tier, bg)
+	drawPixelPiece(black, 0, 0, chess.NewPiece(chess.King, chess.Black), tier, bg)
 	for i := range white.cells {
 		if white.cells[i] == black.cells[i] {
 			continue
@@ -156,9 +158,12 @@ func TestPixelBoardGeometryUsesLargestTier(t *testing.T) {
 		{width: 220, height: 70, tierW: 16, tierH: 16, boardW: 128, boardH: 64},
 	}
 	for _, tc := range cases {
-		geo, ok := pixelBoardGeometry(computeLayout(tc.width, tc.height))
+		geo, ok := boardFrameFor(computeLayout(tc.width, tc.height), viewState{pixel: true})
 		if !ok {
 			t.Fatalf("%dx%d: no pixel geometry", tc.width, tc.height)
+		}
+		if !geo.pixel {
+			t.Errorf("%dx%d: expected a pixel board", tc.width, tc.height)
 		}
 		if geo.tier.w != tc.tierW || geo.tier.h != tc.tierH {
 			t.Errorf("%dx%d tier = %dx%d, want %dx%d", tc.width, tc.height, geo.tier.w, geo.tier.h, tc.tierW, tc.tierH)
@@ -166,30 +171,30 @@ func TestPixelBoardGeometryUsesLargestTier(t *testing.T) {
 		if geo.boardW != tc.boardW || geo.boardH != tc.boardH {
 			t.Errorf("%dx%d board = %dx%d, want %dx%d", tc.width, tc.height, geo.boardW, geo.boardH, tc.boardW, tc.boardH)
 		}
-		if geo.rackW < minRackWidth {
-			t.Errorf("%dx%d rack = %d, want at least %d", tc.width, tc.height, geo.rackW, minRackWidth)
+		if geo.groupW > computeLayout(tc.width, tc.height).board.w || geo.groupH() > computeLayout(tc.width, tc.height).board.h {
+			t.Errorf("%dx%d board group does not fit its column", tc.width, tc.height)
 		}
 	}
 }
 
 func TestPixelBoardGeometryFallsBackBelowMinimum(t *testing.T) {
-	for _, size := range [][2]int{{72, 22}, {80, 24}, {98, 30}} {
-		if _, ok := pixelBoardGeometry(computeLayout(size[0], size[1])); ok {
+	for _, size := range [][2]int{{72, 22}, {80, 24}, {96, 28}} {
+		if frame, ok := boardFrameFor(computeLayout(size[0], size[1]), viewState{pixel: true}); ok && frame.pixel {
 			t.Errorf("%dx%d produced a pixel board below the 8x6 minimum tier", size[0], size[1])
 		}
 	}
 }
 
 func TestSquarePixelColor(t *testing.T) {
-	dark := squarePixelColor(0, 0, false, false)
-	light := squarePixelColor(1, 0, false, false)
+	dark := squarePixelColor(0, 0, false, false, false)
+	light := squarePixelColor(1, 0, false, false, false)
 	if dark == light {
 		t.Fatal("light and dark squares have the same colour")
 	}
-	if highlighted := squarePixelColor(0, 0, true, false); highlighted == dark {
+	if highlighted := squarePixelColor(0, 0, true, false, false); highlighted == dark {
 		t.Fatal("last move does not change the square colour")
 	}
-	if checked := squarePixelColor(0, 0, true, true); checked == squarePixelColor(0, 0, true, false) {
+	if checked := squarePixelColor(0, 0, true, true, false); checked == squarePixelColor(0, 0, true, false, false) {
 		t.Fatal("check does not override the last-move tint")
 	}
 }
@@ -280,22 +285,25 @@ func TestRenderViewGraphicsAndTextBoards(t *testing.T) {
 	}
 
 	text := stripANSI(renderView(viewState{width: 80, height: 24, game: g, level: 4}))
-	if !strings.Contains(text, "a b c d e f g h") {
-		t.Fatal("text fallback does not contain the ASCII board")
+	if !strings.Contains(text, "8") || !strings.Contains(text, "K") {
+		t.Fatal("text fallback does not contain the board coordinates and pieces")
 	}
 }
 
 func TestSmallTerminalFallsBackToTextBoard(t *testing.T) {
 	out := stripANSI(renderView(viewState{width: 80, height: 24, game: newTestGame(t), level: 4, pixel: true}))
-	if !strings.Contains(out, "a b c d e f g h") {
+	if strings.Contains(out, "▄████▄") {
 		t.Fatal("small terminal did not fall back to the letter board")
 	}
-	if strings.Contains(out, "▀") {
-		t.Fatal("small terminal still rendered the coarse pixel board")
+	if !strings.Contains(out, "K") {
+		t.Fatal("small terminal did not render any pieces")
 	}
 }
 
 func TestRenderViewColoursPixels(t *testing.T) {
+	previous := activeProfile
+	activeProfile = colorTrue
+	t.Cleanup(func() { activeProfile = previous })
 	out := renderView(viewState{width: 140, height: 42, game: newTestGame(t), level: 4, pixel: true})
 	if !strings.Contains(out, "\x1b[0;38;2;") {
 		t.Fatal("pixel board does not emit truecolor foreground codes")

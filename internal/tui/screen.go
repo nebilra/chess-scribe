@@ -4,6 +4,9 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/corentings/chess/v2"
+
+	"github.com/patrix/chess-scribe/internal/board"
 	"github.com/patrix/chess-scribe/internal/game"
 	"github.com/patrix/chess-scribe/internal/san"
 )
@@ -13,61 +16,21 @@ const (
 	minHeight = 22
 )
 
-type style uint8
+var spinnerFrames = []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
 
-const (
-	styleNone style = iota
-	styleDim
-	styleBold
-	styleHeader
-	styleGreen
-	styleAmber
-	styleRed
-	styleCheck
-	styleCyan
-	styleHighlight
-)
-
-func styleSeq(s style) string {
-	switch s {
-	case styleDim:
-		return "\x1b[0;2m"
-	case styleBold:
-		return "\x1b[0;1m"
-	case styleHeader:
-		return "\x1b[0;1;36m"
-	case styleGreen:
-		return "\x1b[0;1;32m"
-	case styleAmber:
-		return "\x1b[0;1;33m"
-	case styleRed:
-		return "\x1b[0;1;31m"
-	case styleCheck:
-		return "\x1b[0;1;37;41m"
-	case styleCyan:
-		return "\x1b[0;1;36m"
-	case styleHighlight:
-		return "\x1b[0;1;7m"
-	default:
-		return "\x1b[0m"
-	}
-}
-
-type rgb struct {
-	r, g, b uint8
-}
-
+// cell is one terminal cell with its fully resolved paint. Resolving at draw
+// time lets a panel change the default background without a parallel set of
+// "text on surface" styles.
 type cell struct {
-	r       rune
-	style   style
-	fg, bg  rgb
-	colored bool
+	r rune
+	paint
 }
 
 // canvas is a fixed character grid. Rendering through a grid keeps the layout
 // arithmetic out of the terminal output and makes the screen easy to test.
 type canvas struct {
 	w, h  int
+	bg    rgb
 	cells []cell
 }
 
@@ -78,36 +41,70 @@ func newCanvas(w, h int) *canvas {
 	if h < 0 {
 		h = 0
 	}
-	cells := make([]cell, w*h)
-	for i := range cells {
-		cells[i] = cell{r: ' '}
+	c := &canvas{w: w, h: h, bg: activeTheme.background, cells: make([]cell, w*h)}
+	for i := range c.cells {
+		c.cells[i] = cell{r: ' ', paint: paint{
+			fg:    activeTheme.text,
+			bg:    activeTheme.background,
+			hasFG: true, hasBG: true,
+		}}
 	}
-	return &canvas{w: w, h: h, cells: cells}
+	return c
+}
+
+// background changes the default background for subsequently drawn text.
+// Panels use it so one surface can own a whole region.
+func (c *canvas) background(bg rgb) {
+	c.bg = bg
 }
 
 func (c *canvas) set(x, y int, r rune, s style) {
 	if x < 0 || y < 0 || x >= c.w || y >= c.h {
 		return
 	}
-	c.cells[y*c.w+x] = cell{r: r, style: s}
+	p := stylePaint(s)
+	if activeProfile == colorNone {
+		p.fg, p.bg = rgb{}, rgb{}
+	} else if p.bg == activeTheme.background {
+		p.bg = c.bg
+	}
+	c.cells[y*c.w+x] = cell{r: r, paint: p}
+}
+
+// glyph sets one cell to a rune with explicit colours. The pixel and block-art
+// renderers use it. A space with fg == bg is the fill primitive.
+func (c *canvas) glyph(x, y int, r rune, fg, bg rgb) {
+	if x < 0 || y < 0 || x >= c.w || y >= c.h {
+		return
+	}
+	p := paint{fg: fg, bg: bg}
+	if activeProfile == colorNone {
+		p.fg, p.bg = rgb{}, rgb{}
+	}
+	c.cells[y*c.w+x] = cell{r: r, paint: p}
 }
 
 // pixel sets one terminal cell to a half-block covering two vertical RGB
 // pixels: fg is the upper half, bg the lower half.
 func (c *canvas) pixel(x, y int, fg, bg rgb) {
-	if x < 0 || y < 0 || x >= c.w || y >= c.h {
-		return
-	}
-	c.cells[y*c.w+x] = cell{r: '▀', fg: fg, bg: bg, colored: true}
+	c.glyph(x, y, '▀', fg, bg)
 }
 
-// glyph sets one terminal cell to a rune with explicit foreground and
-// background colours. It is used by the block-art piece renderer.
-func (c *canvas) glyph(x, y int, r rune, fg, bg rgb) {
+func (c *canvas) glyphBold(x, y int, r rune, fg, bg rgb) {
+	c.glyph(x, y, r, fg, bg)
 	if x < 0 || y < 0 || x >= c.w || y >= c.h {
 		return
 	}
-	c.cells[y*c.w+x] = cell{r: r, fg: fg, bg: bg, colored: true}
+	cell := &c.cells[y*c.w+x]
+	cell.bold = true
+}
+
+func (c *canvas) fill(x, y, w, h int, bg rgb) {
+	for row := y; row < y+h; row++ {
+		for col := x; col < x+w; col++ {
+			c.glyph(col, row, ' ', bg, bg)
+		}
+	}
 }
 
 func (c *canvas) text(x, y int, text string, s style) {
@@ -132,6 +129,10 @@ func (c *canvas) textN(x, y, max int, text string, s style) {
 	}
 }
 
+func (c *canvas) textRight(xEnd, y int, text string, s style) {
+	c.textN(xEnd-len([]rune(text)), y, len([]rune(text)), text, s)
+}
+
 func (c *canvas) centered(y int, text string, s style) {
 	width := len([]rune(text))
 	if width > c.w {
@@ -144,6 +145,8 @@ func (c *canvas) centered(y int, text string, s style) {
 	c.text(x, y, text, s)
 }
 
+// box draws a single rounded frame. Popovers use it; the main screen uses
+// hairline sections instead so borders do not compete with the board.
 func (c *canvas) box(x, y, w, h int, s style) {
 	if w < 2 || h < 2 {
 		return
@@ -156,43 +159,24 @@ func (c *canvas) box(x, y, w, h int, s style) {
 		c.set(x, i, '│', s)
 		c.set(x+w-1, i, '│', s)
 	}
-	c.set(x, y, '┌', s)
-	c.set(x+w-1, y, '┐', s)
-	c.set(x, y+h-1, '└', s)
-	c.set(x+w-1, y+h-1, '┘', s)
-}
-
-type paint struct {
-	style   style
-	fg, bg  rgb
-	colored bool
-}
-
-func paintOf(cell cell) paint {
-	return paint{style: cell.style, fg: cell.fg, bg: cell.bg, colored: cell.colored}
-}
-
-func (p paint) seq() string {
-	if p.colored {
-		return fmt.Sprintf("\x1b[0;38;2;%d;%d;%dm\x1b[48;2;%d;%d;%dm",
-			p.fg.r, p.fg.g, p.fg.b, p.bg.r, p.bg.g, p.bg.b)
-	}
-	return styleSeq(p.style)
+	c.set(x, y, '╭', s)
+	c.set(x+w-1, y, '╮', s)
+	c.set(x, y+h-1, '╰', s)
+	c.set(x+w-1, y+h-1, '╯', s)
 }
 
 func (c *canvas) String() string {
 	var b strings.Builder
 	b.WriteString("\x1b[H")
-	// Force a reset on the first transition so a previous screen's style
-	// cannot bleed into this one.
-	current := paint{style: style(255)}
+	var current paint
+	first := true
 	for y := 0; y < c.h; y++ {
 		for x := 0; x < c.w; x++ {
 			cell := c.cells[y*c.w+x]
-			paint := paintOf(cell)
-			if paint != current {
-				b.WriteString(paint.seq())
-				current = paint
+			if first || cell.paint != current {
+				b.WriteString(cell.paint.seq())
+				current = cell.paint
+				first = false
 			}
 			b.WriteRune(cell.r)
 		}
@@ -201,7 +185,7 @@ func (c *canvas) String() string {
 			b.WriteString("\r\n")
 		}
 	}
-	b.WriteString(styleSeq(styleNone))
+	b.WriteString("\x1b[0m")
 	return b.String()
 }
 
@@ -214,43 +198,70 @@ func (r rect) bottom() int {
 }
 
 type layout struct {
-	contentH int
-	leftW    int
-	sidebarX int
-	sidebarW int
-	board    rect
-	history  rect
-	input    rect
-	statusY  int
-	help1Y   int
-	help2Y   int
+	width, height int
+	headerH       int
+	footerH       int
+	contentY      int
+	contentH      int
+	leftW         int
+	sidebarX      int
+	sidebarW      int
+	board         rect
+	sidebar       rect
+	history       rect
+	input         rect
+	footerY       int
 }
 
 func computeLayout(w, h int) layout {
-	l := layout{
-		help2Y:   h - 1,
-		help1Y:   h - 2,
-		statusY:  h - 3,
-		contentH: h - 3,
-	}
+	l := layout{width: w, height: h, headerH: 1, footerH: 2}
+	l.contentY = l.headerH
+	l.contentH = h - l.headerH - l.footerH
+	l.footerY = h - l.footerH
+
 	l.leftW = w * 70 / 100
-	if l.leftW < 44 {
-		l.leftW = 44
+	if w >= 80 {
+		l.leftW = w * 68 / 100
 	}
-	if w-l.leftW-1 < 22 {
-		l.leftW = w - 23
+	if minBoard := 50; l.leftW < minBoard {
+		l.leftW = minBoard
+	}
+	if w-l.leftW-1 < 20 {
+		l.leftW = w - 21
+	}
+	if l.leftW > w-20 {
+		l.leftW = w - 20
 	}
 	l.sidebarX = l.leftW + 1
 	l.sidebarW = w - l.sidebarX
-	l.board = rect{x: 0, y: 0, w: l.leftW, h: l.contentH}
 
-	historyH := l.contentH * 55 / 100
-	if historyH < 6 {
-		historyH = 6
+	l.board = rect{x: 0, y: l.contentY, w: l.leftW, h: l.contentH}
+	l.sidebar = rect{x: l.sidebarX, y: l.contentY, w: l.sidebarW, h: l.contentH}
+
+	inputH := l.contentH / 3
+	if inputH < 7 {
+		inputH = 7
 	}
-	l.history = rect{x: l.sidebarX, y: 0, w: l.sidebarW, h: historyH}
-	l.input = rect{x: l.sidebarX, y: historyH, w: l.sidebarW, h: l.contentH - historyH}
+	if inputH > 10 {
+		inputH = 10
+	}
+	if inputH > l.contentH-6 {
+		inputH = l.contentH - 6
+	}
+	if inputH < 4 {
+		inputH = 4
+	}
+	l.input = rect{x: l.sidebar.x, y: l.sidebar.bottom() - inputH, w: l.sidebar.w, h: inputH}
+	l.history = rect{x: l.sidebar.x, y: l.sidebar.y, w: l.sidebar.w, h: l.contentH - inputH}
 	return l
+}
+
+func historyVisible(l layout) int {
+	visible := l.history.h - 2
+	if visible < 1 {
+		return 1
+	}
+	return visible
 }
 
 // historyWindow clamps a scroll offset to the available rows and reports the
@@ -344,7 +355,10 @@ type viewState struct {
 	level         int
 	pixel         bool
 	flipped       bool
+	player        chess.Color
+	playerKnown   bool
 	thinking      bool
+	spinner       string
 	strikes       int
 	maxStrikes    int
 	buffer        string
@@ -353,157 +367,446 @@ type viewState struct {
 	messageStyle  style
 	hintText      string
 	engineText    string
+	hintFrom      chess.Square
+	hintTo        chess.Square
 	stats         tally
 	historyScroll int
 	historyAuto   bool
+	pending       bool
+	over          bool
 	pause         *pauseView
 }
 
 func renderView(v viewState) string {
+	return renderCanvas(v).String()
+}
+
+func renderCanvas(v viewState) *canvas {
 	c := newCanvas(v.width, v.height)
 	if v.width < minWidth || v.height < minHeight {
 		c.centered(v.height/2-1, "Terminal too small", styleBold)
 		c.centered(v.height/2+1, fmt.Sprintf("Need at least %dx%d, current %dx%d.", minWidth, minHeight, v.width, v.height), styleDim)
-		return c.String()
+		return c
 	}
 
 	l := computeLayout(v.width, v.height)
 	state := analyzeBoard(v.game)
-	header := ""
-	if v.game != nil {
-		header = fmt.Sprintf("%s · L%d · %s to move", v.mode.Label(), v.level, v.game.Turn().Name())
-	}
-	drawBoard(c, l, v, state, header)
-	drawDivider(c, l)
-	drawHistory(c, l, v)
-	drawInput(c, l, v)
-	drawStatus(c, l, v)
-	drawHelp(c, l, v)
+	state.hintFrom = v.hintFrom
+	state.hintTo = v.hintTo
+	drawHeader(c, l, "SCRIBE", playContext(v, state), engineState(v), styleFaint)
+	drawBoard(c, l, v, state)
+	drawSidebar(c, l, v)
+	drawFooter(c, l, playStats(v), playKeys(v), playSecondary(v))
 	if v.pause != nil {
 		drawPause(c, v)
 	}
-	return c.String()
+	return c
 }
 
-func drawDivider(c *canvas, l layout) {
-	for y := 0; y < l.contentH; y++ {
-		c.set(l.leftW, y, '│', styleDim)
+func playContext(v viewState, state boardState) string {
+	if v.game == nil {
+		return v.mode.Label()
 	}
+	context := fmt.Sprintf("%s · L%d · %s to move", v.mode.Label(), v.level, v.game.Turn().Name())
+	switch state.check {
+	case board.Check:
+		context += " · CHECK"
+	case board.Checkmate:
+		context += " · CHECKMATE"
+	}
+	return context
+}
+
+func engineState(v viewState) string {
+	if v.thinking {
+		frame := v.spinner
+		if frame == "" {
+			frame = "⠋"
+		}
+		return frame + " stockfish"
+	}
+	if v.engineText != "" {
+		return "engine · " + strings.TrimPrefix(v.engineText, "engine: ")
+	}
+	return "● engine"
+}
+
+func drawHeader(c *canvas, l layout, section, context, right string, rightStyle style) {
+	c.fill(0, 0, c.w, l.headerH, activeTheme.surface)
+	c.background(activeTheme.surface)
+	defer c.background(activeTheme.background)
+
+	c.text(1, 0, section, styleHeader)
+	x := 1 + len([]rune(section)) + 2
+	available := c.w - x - 2
+	rightW := len([]rune(right))
+	if rightW > 0 && rightW+2 < available {
+		c.textRight(c.w-1, 0, right, rightStyle)
+		available -= rightW + 3
+	}
+	if available > 0 {
+		c.textN(x, 0, available, context, styleDim)
+	}
+}
+
+func drawFooter(c *canvas, l layout, stats, keys, secondary string) {
+	c.fill(0, l.footerY, c.w, l.footerH, activeTheme.surface)
+	c.background(activeTheme.surface)
+	defer c.background(activeTheme.background)
+
+	y := l.footerY
+	statsW := len([]rune(stats))
+	if stats != "" {
+		c.textN(1, y, c.w-2, stats, styleDim)
+	}
+	keysW := len([]rune(keys))
+	if keys != "" && statsW+keysW+2 <= c.w-2 {
+		c.text(c.w-1-keysW, y, keys, styleFaint)
+		keys = ""
+	}
+	if keys != "" {
+		c.textN(1, y+1, c.w-2, keys, styleFaint)
+		secondaryW := len([]rune(secondary))
+		if secondary != "" && keysW+secondaryW+3 <= c.w-2 {
+			c.text(c.w-1-secondaryW, y+1, secondary, styleFaint)
+		}
+		return
+	}
+	if secondary != "" {
+		c.textN(1, y+1, c.w-2, secondary, styleFaint)
+	}
+}
+
+// drawSection writes a small uppercase label and a hairline that fills the
+// remaining panel width.
+func drawSection(c *canvas, x, y, w int, title string) {
+	if w < 2 {
+		return
+	}
+	title = strings.ToUpper(title)
+	c.textN(x, y, w, title, styleLabel)
+	n := len([]rune(title))
+	if n+2 >= w {
+		return
+	}
+	for i := x + n + 1; i < x+w; i++ {
+		c.set(i, y, '─', styleLine)
+	}
+}
+
+func drawSidebar(c *canvas, l layout, v viewState) {
+	r := l.sidebar
+	if r.w < 4 || r.h < 6 {
+		return
+	}
+	c.fill(r.x, r.y, r.w, r.h, activeTheme.surface)
+	for y := r.y; y < r.bottom(); y++ {
+		if l.sidebarX > 0 {
+			c.set(l.sidebarX-1, y, '│', styleLine)
+		}
+	}
+	c.background(activeTheme.surface)
+	defer c.background(activeTheme.background)
+
+	drawHistory(c, l, v)
+	drawInput(c, l, v)
 }
 
 func drawHistory(c *canvas, l layout, v viewState) {
-	c.box(l.history.x, l.history.y, l.history.w, l.history.h, styleDim)
-	if l.history.h < 3 {
+	r := l.history
+	if r.h < 3 {
 		return
 	}
-	c.text(l.history.x+2, l.history.y, " MOVES ", styleHeader)
+	drawSection(c, r.x+1, r.y, r.w-2, "moves")
 
 	history := []game.Move(nil)
 	if v.game != nil {
 		history = v.game.History()
 	}
 	rows := (len(history) + 1) / 2
-	visible := l.history.h - 3
-	if visible < 1 {
-		visible = 1
-	}
+	visible := historyVisible(l)
 	offset, maxScroll := historyWindow(rows, visible, v.historyScroll, v.historyAuto)
 
-	innerW := l.history.w - 2
+	if maxScroll > 0 {
+		if offset > 0 {
+			c.set(r.x+r.w-2, r.y, '↑', styleDim)
+		}
+		if offset < maxScroll {
+			c.set(r.x+r.w-2, r.y, '↓', styleDim)
+			if offset > 0 {
+				c.set(r.x+r.w-3, r.y, '↕', styleFaint)
+			}
+		}
+	}
+
+	innerW := r.w - 2
 	numberW := 4
 	columnW := (innerW - numberW) / 2
 	if columnW < 3 {
 		return
 	}
-	whiteX := l.history.x + 1 + numberW
+	whiteX := r.x + 1 + numberW
 	blackX := whiteX + columnW
-	c.textN(whiteX, l.history.y+1, columnW, "White", styleDim)
-	c.textN(blackX, l.history.y+1, columnW, "Black", styleDim)
-
-	if len(history) == 0 {
-		c.textN(l.history.x+2, l.history.y+2, innerW, "No moves yet", styleDim)
-	} else {
-		current := len(history) - 1
-		for i := 0; i < visible; i++ {
-			row := offset + i
-			if row >= rows {
-				break
-			}
-			y := l.history.y + 2 + i
-			c.textN(l.history.x+1, y, numberW, fmt.Sprintf("%d.", row+1), styleDim)
-
-			white := row * 2
-			if white < len(history) {
-				s := styleNone
-				if white == current {
-					s = styleHighlight
-				}
-				c.textN(whiteX, y, columnW, history[white].SAN, s)
-			}
-			black := white + 1
-			if black < len(history) {
-				s := styleNone
-				if black == current {
-					s = styleHighlight
-				}
-				c.textN(blackX, y, columnW, history[black].SAN, s)
-			}
-		}
+	if rows > 0 {
+		c.textN(whiteX, r.y+1, columnW, "WHITE", styleFaint)
+		c.textN(blackX, r.y+1, columnW, "BLACK", styleFaint)
 	}
 
-	if maxScroll > 0 {
-		if offset > 0 {
-			c.set(l.history.x+l.history.w-3, l.history.y, '↑', styleDim)
+	if len(history) == 0 {
+		c.textN(r.x+2, r.y+2, innerW-1, "No moves yet", styleDim)
+		if r.h > 4 {
+			c.textN(r.x+2, r.y+3, innerW-1, "Type the first move.", styleFaint)
 		}
-		if offset < maxScroll {
-			c.set(l.history.x+l.history.w-3, l.history.y+l.history.h-1, '↓', styleDim)
+		return
+	}
+
+	used := rows
+	if used > visible {
+		used = visible
+	}
+	drawNotationReference(c, l, r.y+2+used)
+
+	current := len(history) - 1
+	for i := 0; i < visible; i++ {
+		row := offset + i
+		if row >= rows {
+			break
+		}
+		y := r.y + 2 + i
+		c.textN(r.x+1, y, numberW, fmt.Sprintf("%d.", row+1), styleFaint)
+
+		white := row * 2
+		if white < len(history) {
+			s := styleNone
+			if white == current {
+				s = styleHighlight
+			}
+			c.textN(whiteX, y, columnW, history[white].SAN, s)
+		}
+		black := white + 1
+		if black < len(history) {
+			s := styleNone
+			if black == current {
+				s = styleHighlight
+			}
+			c.textN(blackX, y, columnW, history[black].SAN, s)
 		}
 	}
 }
 
+// drawNotationReference fills the quiet space above the input with the six
+// forms a player is most often asked to write. It appears only when the move
+// list leaves at least seven full rows, so it never crowds a real game.
+func drawNotationReference(c *canvas, l layout, y int) {
+	r := l.sidebar
+	height := 7
+	top := l.input.y - height - 1
+	if top < y || top < r.y || l.input.y-y < height {
+		return
+	}
+	x := r.x + 1
+	w := r.w - 2
+	drawSection(c, x, top, w, "notation")
+	rows := [][2]string{
+		{"e4", "pawn move"},
+		{"Nf3", "knight move"},
+		{"exd5", "pawn capture"},
+		{"O-O", "castle"},
+		{"Nbd2", "disambiguation"},
+		{"e8=Q", "promotion"},
+	}
+	for i, row := range rows {
+		c.textN(x, top+1+i, 5, row[0], styleAccent)
+		c.textN(x+6, top+1+i, w-6, row[1], styleFaint)
+	}
+}
+
 func drawInput(c *canvas, l layout, v viewState) {
-	c.box(l.input.x, l.input.y, l.input.w, l.input.h, styleDim)
-	if l.input.h < 3 {
+	r := l.input
+	if r.h < 3 {
 		return
 	}
-	c.text(l.input.x+2, l.input.y, " INPUT ", styleHeader)
+	drawSection(c, r.x+1, r.y, r.w-2, "input")
 
-	innerX := l.input.x + 2
-	innerW := l.input.w - 4
-	innerY := l.input.y + 1
-	innerH := l.input.h - 2
-	if innerW < 1 || innerH < 1 {
+	innerX := r.x + 1
+	innerW := r.w - 2
+	if innerW < 3 {
 		return
 	}
-	limit := l.input.bottom() - 1
+	promptY := r.y + 1
+	metaY := r.y + 2
+	verdictY := r.y + 3
+	verdictH := r.h - 4
+	if verdictH < 1 {
+		verdictH = 1
+	}
 
-	row := innerY
-	if v.buffer != "" && innerH >= 7 && glyphWidth(v.buffer) <= innerW {
-		x := innerX + (innerW-glyphWidth(v.buffer))/2
-		drawGlyphs(c, x, innerY, v.buffer, styleCyan)
-		row = innerY + 5
-	} else if v.buffer != "" {
-		c.textN(innerX, row, innerW, "> "+v.buffer, styleCyan)
-		row++
-	} else {
-		placeholder := v.placeholder
-		switch {
-		case v.thinking:
-			placeholder = "Stockfish is thinking…"
-		case placeholder == "":
-			placeholder = "Type a SAN move."
+	if v.thinking {
+		frame := v.spinner
+		if frame == "" {
+			frame = "⠋"
 		}
-		c.textN(innerX, row, innerW, placeholder, styleDim)
-		row++
+		c.textN(innerX, promptY, innerW, frame+" thinking", styleAccent)
+	} else {
+		c.text(innerX, promptY, "›", styleAccent)
+		if v.buffer != "" {
+			x := innerX + 2
+			c.textN(x, promptY, innerW-2, v.buffer, styleBold)
+			x += len([]rune(v.buffer))
+			if x < r.x+r.w-1 {
+				c.text(x, promptY, "▏", styleAccent)
+			}
+		} else {
+			placeholder := v.placeholder
+			if placeholder == "" {
+				placeholder = "Type a move in SAN"
+			}
+			c.textN(innerX+2, promptY, innerW-2, placeholder, styleFaint)
+		}
 	}
 
-	if v.hintText != "" && row < limit {
-		c.textN(innerX, row, innerW, v.hintText, styleCyan)
-		row++
+	switch {
+	case v.hintText != "":
+		c.textN(innerX, metaY, innerW, v.hintText, styleInfo)
+	case v.buffer != "":
+		c.textN(innerX, metaY, innerW, "Enter submits", styleFaint)
+	default:
+		c.textN(innerX, metaY, innerW, "e4 · Nf3 · exd5 · O-O", styleFaint)
 	}
-	if v.engineText != "" && row < limit {
-		c.textN(innerX, row, innerW, v.engineText, styleDim)
+
+	if v.message != "" {
+		row := verdictY
+		for _, line := range wrapText(v.message, innerW) {
+			if row >= verdictY+verdictH {
+				c.textN(r.x+r.w-3, row-1, 2, "…", v.messageStyle)
+				break
+			}
+			c.textN(innerX, row, innerW, line, v.messageStyle)
+			row++
+		}
 	}
+}
+
+func drawPause(c *canvas, v viewState) {
+	p := v.pause
+	if p == nil {
+		return
+	}
+	width := len([]rune(p.Title)) + 12
+	for _, option := range p.Options {
+		if n := len([]rune(option.Label)) + 12; n > width {
+			width = n
+		}
+	}
+	for _, line := range strings.Split(p.Prompt, "\n") {
+		if n := len([]rune(line)) + 8; n > width {
+			width = n
+		}
+	}
+	if width > c.w-4 {
+		width = c.w - 4
+	}
+	if width < 34 {
+		width = 34
+	}
+	height := len(p.Options) + 4
+	if p.Prompt != "" {
+		height = 8
+	}
+	if height > c.h-4 {
+		height = c.h - 4
+	}
+	x := (c.w - width) / 2
+	y := (c.h - height) / 2
+
+	c.fill(x+1, y+1, width, height, activeTheme.background)
+	c.fill(x, y, width, height, activeTheme.surface)
+	c.box(x, y, width, height, styleLineStrong)
+	c.background(activeTheme.surface)
+	defer c.background(activeTheme.background)
+
+	c.text(x+2, y, " "+p.Title+" ", styleHeader)
+
+	if p.Prompt != "" {
+		row := y + 2
+		for _, line := range wrapText(p.Prompt, width-6) {
+			if row >= y+height-3 {
+				break
+			}
+			c.textN(x+3, row, width-6, line, styleNone)
+			row++
+		}
+		c.textN(x+3, y+height-2, width-6, "y confirm · n or Esc cancel", styleFaint)
+		return
+	}
+
+	for i, option := range p.Options {
+		row := y + 1 + i
+		if row >= y+height-2 {
+			break
+		}
+		if i == p.Index {
+			for col := x + 1; col < x+width-1; col++ {
+				c.set(col, row, ' ', styleSelected)
+			}
+			marker, s := "▸ ", styleSelected
+			if !option.Enabled {
+				s = styleSelectedDim
+			}
+			if option.Danger {
+				s = styleSelectedDanger
+			}
+			c.textN(x+1, row, width-2, marker+option.Label, s)
+			continue
+		}
+		s := styleNone
+		if !option.Enabled {
+			s = styleFaint
+		} else if option.Danger {
+			s = styleRed
+		}
+		c.textN(x+3, row, width-4, option.Label, s)
+	}
+	c.textN(x+3, y+height-2, width-6, "↑↓ choose · Enter · Esc back", styleFaint)
+}
+
+func playStats(v viewState) string {
+	stats := fmt.Sprintf("%d played", v.stats.Accepted)
+	if v.stats.Accepted > 0 {
+		stats += fmt.Sprintf(" · %.0f%% exact", v.stats.ExactRate()*100)
+	}
+	if v.maxStrikes > 0 {
+		return fmt.Sprintf("strikes %d/%d · %s", v.strikes, v.maxStrikes, stats)
+	}
+	if v.stats.Errors > 0 {
+		stats += fmt.Sprintf(" · %d %s", v.stats.Errors, plural(v.stats.Errors, "error", "errors"))
+	}
+	stats += fmt.Sprintf(" · streak %d", v.stats.Streak)
+	return stats
+}
+
+func playKeys(v viewState) string {
+	if v.pause != nil {
+		return ""
+	}
+	if v.pending {
+		return "y accept · n decline · Esc menu"
+	}
+	keys := "Enter · ? hint · u undo · Esc menu"
+	if v.maxStrikes > 0 {
+		keys = "Enter · Esc menu"
+	}
+	if v.thinking {
+		keys = "Esc menu"
+	}
+	return keys
+}
+
+func playSecondary(v viewState) string {
+	if v.maxStrikes > 0 {
+		return "PgUp/PgDn history · ↑ recall · Ctrl-C quit"
+	}
+	return "PgUp/PgDn history · ↑ recall · Ctrl-U clear · Ctrl-C quit"
 }
 
 func wrapText(text string, width int) []string {
@@ -536,201 +839,6 @@ func wrapText(text string, width int) []string {
 		clipped = append(clipped, string(runes))
 	}
 	return clipped
-}
-
-func drawStatus(c *canvas, l layout, v viewState) {
-	if v.message != "" {
-		c.textN(1, l.statusY, v.width-2, v.message, v.messageStyle)
-	}
-}
-
-func drawHelp(c *canvas, l layout, v viewState) {
-	stats := fmt.Sprintf("%d played", v.stats.Accepted)
-	if v.stats.Accepted > 0 {
-		stats += fmt.Sprintf(" · %.0f%% exact", v.stats.ExactRate()*100)
-	}
-	if v.maxStrikes > 0 {
-		stats = fmt.Sprintf("strikes %d/%d · %s", v.strikes, v.maxStrikes, stats)
-	} else {
-		if v.stats.Errors > 0 {
-			stats += fmt.Sprintf(" · %d %s", v.stats.Errors, plural(v.stats.Errors, "error", "errors"))
-		}
-		stats += fmt.Sprintf(" · streak %d", v.stats.Streak)
-	}
-
-	keys := "Enter · ? hint · u undo · Esc menu"
-	if v.maxStrikes > 0 {
-		keys = "Enter · Esc menu"
-	}
-	if v.thinking {
-		keys = "Esc menu"
-	}
-
-	c.textN(1, l.help1Y, v.width-2, stats, styleDim)
-	keysWidth := len([]rune(keys))
-	statsWidth := len([]rune(stats))
-	if x := v.width - 1 - keysWidth; x > statsWidth+3 {
-		c.text(x, l.help1Y, keys, styleDim)
-	}
-
-	second := "Esc menu · PgUp/PgDn history · ↑ recall · Ctrl-C quit"
-	if v.maxStrikes > 0 {
-		second = "Esc menu · PgUp/PgDn history · Ctrl-C quit"
-	}
-	c.textN(1, l.help2Y, v.width-2, second, styleDim)
-}
-
-func drawPause(c *canvas, v viewState) {
-	p := v.pause
-	if p == nil {
-		return
-	}
-	width := len([]rune(p.Title)) + 6
-	for _, option := range p.Options {
-		if n := len([]rune(option.Label)) + 8; n > width {
-			width = n
-		}
-	}
-	for _, line := range strings.Split(p.Prompt, "\n") {
-		if n := len([]rune(line)) + 6; n > width {
-			width = n
-		}
-	}
-	if width > c.w-4 {
-		width = c.w - 4
-	}
-	if width < 24 {
-		width = 24
-	}
-	height := len(p.Options) + 4
-	if p.Prompt != "" {
-		height = 6
-	}
-	if height > c.h-4 {
-		height = c.h - 4
-	}
-	x := (c.w - width) / 2
-	y := (c.h - height) / 2
-	c.box(x, y, width, height, styleBold)
-	for row := y + 1; row < y+height-1; row++ {
-		for col := x + 1; col < x+width-1; col++ {
-			c.set(col, row, ' ', styleNone)
-		}
-	}
-	c.textN(x+2, y, width-4, " "+p.Title+" ", styleHeader)
-
-	if p.Prompt != "" {
-		row := y + 2
-		for _, line := range wrapText(p.Prompt, width-4) {
-			if row >= y+height-1 {
-				break
-			}
-			c.textN(x+2, row, width-4, line, styleNone)
-			row++
-		}
-		return
-	}
-
-	for i, option := range p.Options {
-		row := y + 1 + i
-		if row >= y+height-1 {
-			break
-		}
-		marker := "  "
-		s := styleNone
-		if i == p.Index {
-			marker = "▸ "
-			s = styleHighlight
-		}
-		if !option.Enabled {
-			s = styleDim
-		}
-		if option.Danger && i == p.Index {
-			s = styleRed
-		}
-		c.textN(x+1, row, width-2, marker+option.Label, s)
-	}
-}
-
-// glyphWidth is the width of a run of 3x5 glyphs with one blank column
-// between characters.
-func glyphWidth(text string) int {
-	n := len([]rune(text))
-	if n == 0 {
-		return 0
-	}
-	return n*4 - 1
-}
-
-func drawGlyphs(c *canvas, x, y int, text string, s style) {
-	for i, r := range []rune(strings.ToUpper(text)) {
-		glyph, ok := glyphs[r]
-		if !ok {
-			glyph = glyphUnknown
-		}
-		ox := x + i*4
-		for row, line := range glyph {
-			for col, pixel := range line {
-				if pixel == '#' {
-					c.set(ox+col, y+row, '█', s)
-				}
-			}
-		}
-	}
-}
-
-var glyphUnknown = [5]string{
-	"###",
-	"#.#",
-	"#.#",
-	"#.#",
-	"###",
-}
-
-// glyphs is a 3x5 block font. Lowercase input is uppercased before lookup.
-var glyphs = map[rune][5]string{
-	'A': {".#.", "#.#", "###", "#.#", "#.#"},
-	'B': {"##.", "#.#", "##.", "#.#", "##."},
-	'C': {".##", "#..", "#..", "#..", ".##"},
-	'D': {"##.", "#.#", "#.#", "#.#", "##."},
-	'E': {"###", "#..", "##.", "#..", "###"},
-	'F': {"###", "#..", "##.", "#..", "#.."},
-	'G': {".##", "#..", "#.#", "#.#", ".##"},
-	'H': {"#.#", "#.#", "###", "#.#", "#.#"},
-	'I': {"###", ".#.", ".#.", ".#.", "###"},
-	'J': {"..#", "..#", "..#", "#.#", ".#."},
-	'K': {"#.#", "#.#", "##.", "#.#", "#.#"},
-	'L': {"#..", "#..", "#..", "#..", "###"},
-	'M': {"#.#", "###", "###", "#.#", "#.#"},
-	'N': {"#.#", "###", "###", "#.#", "#.#"},
-	'O': {".#.", "#.#", "#.#", "#.#", ".#."},
-	'P': {"##.", "#.#", "##.", "#..", "#.."},
-	'Q': {".#.", "#.#", "#.#", "##.", ".##"},
-	'R': {"##.", "#.#", "##.", "#.#", "#.#"},
-	'S': {".##", "#..", ".#.", "..#", "##."},
-	'T': {"###", ".#.", ".#.", ".#.", ".#."},
-	'U': {"#.#", "#.#", "#.#", "#.#", ".#."},
-	'V': {"#.#", "#.#", "#.#", "#.#", ".#."},
-	'W': {"#.#", "#.#", "###", "###", "#.#"},
-	'X': {"#.#", "#.#", ".#.", "#.#", "#.#"},
-	'Y': {"#.#", "#.#", ".#.", ".#.", ".#."},
-	'Z': {"###", "..#", ".#.", "#..", "###"},
-	'0': {".#.", "#.#", "#.#", "#.#", ".#."},
-	'1': {".#.", "##.", ".#.", ".#.", "###"},
-	'2': {"##.", "..#", ".#.", "#..", "###"},
-	'3': {"##.", "..#", ".#.", "..#", "##."},
-	'4': {"#.#", "#.#", "###", "..#", "..#"},
-	'5': {"###", "#..", "##.", "..#", "##."},
-	'6': {".##", "#..", "##.", "#.#", ".#."},
-	'7': {"###", "..#", ".#.", ".#.", ".#."},
-	'8': {".#.", "#.#", ".#.", "#.#", ".#."},
-	'9': {".#.", "#.#", ".##", "..#", "##."},
-	'=': {"...", "###", "...", "###", "..."},
-	'+': {"...", ".#.", "###", ".#.", "..."},
-	':': {"...", ".#.", "...", ".#.", "..."},
-	',': {"...", "...", "...", ".#.", "#.."},
-	'#': {"#.#", "###", "#.#", "###", "#.#"},
-	'-': {"...", "...", "###", "...", "..."},
 }
 
 func plural(n int, one, many string) string {

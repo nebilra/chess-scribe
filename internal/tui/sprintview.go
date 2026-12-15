@@ -56,17 +56,11 @@ func renderSprintView(v sprintViewState) string {
 	if title == "" {
 		title = "SPRINT"
 	}
-	header := fmt.Sprintf("%s · %s · %s", title, sprintClock(v.remaining), v.stage.Label())
-	drawBoard(c, l, viewState{game: v.game, pixel: v.pixel}, state, header)
-	drawDivider(c, l)
+	drawHeader(c, l, title, fmt.Sprintf("%s · %s", sprintClock(v.remaining), v.stage.Label()), "60 seconds", styleFaint)
+	drawBoard(c, l, viewState{game: v.game, pixel: v.pixel}, state)
 	drawSprintPanel(c, l, v)
-	drawInput(c, l, viewState{
-		game:        v.game,
-		pixel:       v.pixel,
-		buffer:      v.buffer,
-		placeholder: "Type the move.",
-	})
-	drawSprintStatus(c, l, v)
+	stats := fmt.Sprintf("%s points · %d exact · %d %s", formatInt(v.score), v.exact, v.misses, plural(v.misses, "miss", "misses"))
+	drawFooter(c, l, stats, "Enter submit · Esc end run", "Clock starts on the first key · no hints")
 	if v.confirm {
 		drawPause(c, viewState{width: v.width, height: v.height, pause: &pauseView{
 			Title:  "END RUN",
@@ -77,71 +71,100 @@ func renderSprintView(v sprintViewState) string {
 }
 
 func drawSprintPanel(c *canvas, l layout, v sprintViewState) {
-	c.box(l.history.x, l.history.y, l.history.w, l.history.h, styleDim)
-	c.text(l.history.x+2, l.history.y, " RUN ", styleHeader)
-	if l.history.h < 3 {
+	r := l.sidebar
+	if r.w < 8 || r.h < 12 {
 		return
 	}
-	x := l.history.x + 2
-	max := l.history.w - 4
-	row := l.history.y + 1
-	limit := l.history.bottom() - 1
-
-	clock := sprintClock(v.remaining)
-	if glyphWidth(clock) <= max && row+5 < limit {
-		drawGlyphs(c, x, row, clock, sprintClockStyle(v.remaining))
-		row += 6
-	} else {
-		c.textN(x, row, max, clock, sprintClockStyle(v.remaining))
-		row++
-	}
-	if row < limit {
-		c.textN(x, row, max, "score "+formatInt(v.score), styleBold)
-	}
-	row++
-	if row < limit {
-		c.textN(x, row, max, fmt.Sprintf("streak %d · best %d", v.streak, v.bestStreak), styleDim)
-	}
-	row++
-	if row < limit {
-		c.textN(x, row, max, fmt.Sprintf("exact %d · misses %d", v.exact, v.misses), styleDim)
-	}
-	row += 2
-	for _, line := range wrapText(v.stage.Label(), max) {
-		if row >= limit {
-			break
+	c.fill(r.x, r.y, r.w, r.h, activeTheme.surface)
+	for y := r.y; y < r.bottom(); y++ {
+		if l.sidebarX > 0 {
+			c.set(l.sidebarX-1, y, '│', styleLine)
 		}
-		c.textN(x, row, max, line, styleDim)
-		row++
 	}
-	if v.feedback != "" {
-		row++
-		for _, line := range wrapText(v.feedback, max) {
+	c.background(activeTheme.surface)
+	defer c.background(activeTheme.background)
+
+	x := r.x + 1
+	w := r.w - 2
+	row := r.y + 1
+	inputY := r.bottom() - 6
+	limit := inputY - 1
+	line := func(text string, s style) {
+		if row >= limit {
+			return
+		}
+		for _, part := range wrapText(text, w) {
 			if row >= limit {
-				break
+				return
 			}
-			c.textN(x, row, max, line, v.feedbackStyle)
+			c.textN(x, row, w, part, s)
 			row++
 		}
 	}
+
+	drawSection(c, x, r.y, w, "run")
+	clock := sprintClock(v.remaining)
+	clockStyle := sprintClockStyle(v.remaining)
+	if glyphWidth(clock) <= w && row+5 < limit {
+		drawGlyphs(c, x, row, clock, clockStyle)
+		row += 6
+	} else {
+		c.textN(x, row, w, clock, clockStyle)
+		row++
+	}
+	c.textN(x, row, w, formatInt(v.score)+" points", styleBold)
+	row++
+	c.textN(x, row, w, fmt.Sprintf("streak %d · best %d", v.streak, v.bestStreak), styleDim)
+	row++
+	c.textN(x, row, w, fmt.Sprintf("%d exact · %d misses", v.exact, v.misses), styleDim)
+	row += 2
+	drawSection(c, x, row, w, "stage")
+	row++
+	line(v.stage.Label(), styleNone)
+
+	row = inputY
+	drawSection(c, x, row, w, "input")
+	row++
+	if v.buffer == "" {
+		c.textN(x, row, w, "› ", styleAccent)
+		c.textN(x+2, row, w-2, "Type the move.", styleFaint)
+	} else {
+		c.textN(x, row, w, "› "+v.buffer, styleBold)
+	}
+	row++
+	if v.feedback != "" {
+		limit = r.bottom() - 1
+		row++
+		line(v.feedback, v.feedbackStyle)
+	} else if !v.running {
+		limit = r.bottom() - 1
+		row++
+		line("Type the first move to start the clock.", styleInfo)
+	}
 }
 
-func drawSprintStatus(c *canvas, l layout, v sprintViewState) {
-	msg := v.feedback
-	s := v.feedbackStyle
-	if msg == "" {
-		if !v.running {
-			msg = "Type the first move to start the clock."
-			s = styleCyan
-		} else {
-			msg = "Find the notation for the highlighted move."
-			s = styleDim
-		}
+func drawSprintScores(c *canvas, x, y, width int, top []SprintScore) int {
+	if width < 12 {
+		return 0
 	}
-	c.textN(1, l.statusY, v.width-2, msg, s)
-	stats := fmt.Sprintf("%d exact · %d misses · score %s", v.exact, v.misses, formatInt(v.score))
-	c.textN(1, l.help1Y, v.width-2, stats, styleDim)
-	c.textN(1, l.help2Y, v.width-2, "Enter submit · Esc end run · no hints", styleDim)
+	drawSection(c, x, y, width, "top runs")
+	if len(top) == 0 {
+		c.textN(x, y+2, width, "No runs yet. Set the pace.", styleFaint)
+		return 3
+	}
+	c.textN(x, y+2, width, "    score  exact  str", styleFaint)
+	for i, run := range top {
+		if i >= 5 {
+			break
+		}
+		row := y + 3 + i
+		line := fmt.Sprintf("%d. %6s  %3d   %3d", i+1, formatInt(run.Score), run.Exact, run.BestStreak)
+		if width >= 34 {
+			line += "  " + run.At.Local().Format("2 Jan")
+		}
+		c.textN(x, row, width, line, styleNone)
+	}
+	return 3 + min(len(top), 5)
 }
 
 func sprintClock(remaining time.Duration) string {
@@ -159,7 +182,7 @@ func sprintClockStyle(remaining time.Duration) style {
 	case remaining <= 20*time.Second:
 		return styleAmber
 	default:
-		return styleCyan
+		return styleInfo
 	}
 }
 
@@ -185,29 +208,39 @@ func renderSprintIntro(width, height int, top []SprintScore, duration time.Durat
 		return c.String()
 	}
 
-	drawGlyphs(c, (width-glyphWidth("SPRINT"))/2, 1, "SPRINT", styleHeader)
-	c.centered(7, "sixty seconds. one score.", styleDim)
-
-	left := 4
-	right := width/2 + 2
-	topY := 10
-	lines := []string{
-		"Notation, under the clock.",
-		"",
-		"100  exact move",
-		"+10  each point of streak",
-		"−50  a miss",
-		"",
-		"Clock starts on first key.",
-		fmt.Sprintf("Duration: %s", sprintClock(duration)),
+	scale := 1
+	if height >= 30 && width >= 60 {
+		scale = 2
 	}
-	for i, line := range lines {
-		c.textN(left, topY+i, width/2-6, line, styleNone)
-	}
+	wmW := wordmarkWidth("SPRINT", scale)
+	drawWordmark(c, (width-wmW)/2, 1, "SPRINT", scale, styleHeader)
+	tagY := 2 + 5*scale
+	c.centered(tagY, "sixty seconds. one score.", styleDim)
 
-	drawSprintScores(c, right, topY-1, width-right-2, top)
-	c.textN(2, height-2, width-4, "100 a move · +10 per streak · −50 a miss · clock starts on first key", styleDim)
-	c.textN(2, height-1, width-4, "Enter start · Esc back · q quit", styleDim)
+	topY := tagY + 3
+	left := 3
+	leftW := width/2 - 5
+	if leftW < 24 {
+		leftW = 24
+	}
+	drawSection(c, left, topY, leftW, "how it scores")
+	rows := [][2]string{
+		{"100", "an exact move"},
+		{"+10", "each point of streak"},
+		{"−50", "a miss"},
+	}
+	for i, item := range rows {
+		c.textN(left, topY+2+i, 5, item[0], styleAccent)
+		c.textN(left+6, topY+2+i, leftW-6, item[1], styleNone)
+	}
+	c.textN(left, topY+6, leftW, "The clock starts on your first key.", styleDim)
+	c.textN(left, topY+7, leftW, fmt.Sprintf("Duration %s.", sprintClock(duration)), styleDim)
+
+	right := width/2 + 1
+	drawSprintScores(c, right, topY, width-right-3, top)
+	c.textN(left, topY+10, leftW+12, "Press Enter when you are ready.", styleAccent)
+	c.textN(1, height-2, width-2, "100 a move · +10 per streak · −50 a miss · clock starts on first key", styleFaint)
+	c.textN(1, height-1, width-2, "Enter start · Esc back · q quit", styleFaint)
 	return c.String()
 }
 
@@ -221,67 +254,50 @@ func renderSprintResult(width, height int, score sprint.Score, top []SprintScore
 
 	c.text(2, 0, "RUN COMPLETE", styleHeader)
 	if newBest {
-		c.textN(width-20, 0, 18, "★ NEW BEST", styleGreen)
+		c.textRight(width-2, 0, "★ NEW BEST", styleGreen)
 	}
 
 	scoreText := formatInt(score.Score)
-	if glyphWidth(scoreText) <= width/2-6 {
-		drawGlyphs(c, 4, 2, scoreText, styleCyan)
-	} else {
-		c.text(4, 2, scoreText, styleBold)
+	scale := 1
+	if height >= 30 && glyphWidth(scoreText)*2 <= width/2-6 {
+		scale = 2
 	}
-	c.text(4, 8, "score", styleDim)
-	c.text(4, 10, fmt.Sprintf("%d exact · %d %s", score.Exact, score.Misses, plural(score.Misses, "miss", "misses")), styleNone)
-	c.text(4, 11, fmt.Sprintf("best streak %d · %s", score.BestStreak, sprintClock(score.Duration)), styleDim)
+	drawWordmark(c, 3, 2, scoreText, scale, styleHeader)
+	scoreY := 2 + 5*scale
+	c.text(3, scoreY+1, "score", styleFaint)
+	c.text(3, scoreY+3, fmt.Sprintf("%d exact · %d %s", score.Exact, score.Misses, plural(score.Misses, "miss", "misses")), styleNone)
+	c.text(3, scoreY+4, fmt.Sprintf("best streak %d · %s", score.BestStreak, sprintClock(score.Duration)), styleDim)
 
-	drawSprintMisses(c, 4, 14, width/2-6, misses)
+	drawSprintMisses(c, 3, scoreY+7, width/2-5, misses)
 
-	right := width/2 + 4
+	right := width/2 + 2
 	drawSprintScores(c, right, 2, width-right-2, top)
 
 	saved := "Run saved."
-	savedStyle := styleDim
+	savedStyle := styleFaint
 	if note != "" {
 		saved = note
 		savedStyle = styleRed
 	}
-	c.textN(2, height-2, width-4, saved, savedStyle)
-	c.textN(2, height-1, width-4, "Enter run again · Esc home · q quit", styleDim)
+	c.textN(1, height-2, width-2, saved, savedStyle)
+	c.textN(1, height-1, width-2, "Enter run again · Esc home · q quit", styleFaint)
 	return c.String()
 }
 
-func drawSprintScores(c *canvas, x, y, width int, top []SprintScore) {
-	c.box(x, y, width, 9, styleDim)
-	c.text(x+2, y, " TOP RUNS ", styleHeader)
-	if len(top) == 0 {
-		c.textN(x+2, y+2, width-4, "No runs yet.", styleDim)
-		c.textN(x+2, y+3, width-4, "Set the pace.", styleDim)
-		return
-	}
-	c.textN(x+2, y+1, width-4, "    score  exact  str  date", styleDim)
-	for i, run := range top {
-		if i >= 5 || y+2+i >= c.h-1 {
-			break
-		}
-		line := fmt.Sprintf("%d. %6s  %3d   %3d  %s", i+1, formatInt(run.Score), run.Exact, run.BestStreak, run.At.Local().Format("2 Jan"))
-		c.textN(x+2, y+2+i, width-4, line, styleNone)
-	}
-}
-
 func drawSprintMisses(c *canvas, x, y, width int, misses []sprintMiss) {
-	c.text(x, y, "MISSES", styleHeader)
+	drawSection(c, x, y, width, "misses")
 	if len(misses) == 0 {
-		c.textN(x, y+1, width, "Clean run — no misses.", styleGreen)
+		c.textN(x, y+2, width, "Clean run — no misses.", styleGreen)
 		return
 	}
 	for i, miss := range misses {
-		if i >= 6 || y+1+i >= c.h-2 {
+		if i >= 6 || y+2+i >= c.h-3 {
 			break
 		}
 		line := miss.Typed + " → " + miss.Correct
-		c.textN(x, y+1+i, width, line, styleRed)
+		c.textN(x, y+2+i, width, line, styleRed)
 	}
-	if len(misses) > 6 && y+7 < c.h-2 {
-		c.textN(x, y+7, width, fmt.Sprintf("+%d more", len(misses)-6), styleDim)
+	if len(misses) > 6 && y+8 < c.h-3 {
+		c.textN(x, y+8, width, fmt.Sprintf("+%d more", len(misses)-6), styleFaint)
 	}
 }

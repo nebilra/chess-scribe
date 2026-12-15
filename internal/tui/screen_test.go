@@ -52,7 +52,7 @@ func TestRenderViewFillsTerminal(t *testing.T) {
 	}
 	for _, want := range []string{
 		"FREE PLAY · L4 · White to move",
-		"MOVES", "White", "Black", "e4", "Nf6",
+		"MOVES", "WHITE", "BLACK", "e4", "Nf6",
 		"INPUT", "Nbd2", "✓ Nbd2", "It starts on b1.",
 		"3 played · 67% exact · 1 error · streak 0",
 		"? hint", "u undo", "↑ recall", "PgUp/PgDn history",
@@ -95,12 +95,14 @@ func TestLayoutRatios(t *testing.T) {
 		if boardShare < 0.65 || boardShare > 0.72 {
 			t.Errorf("%dx%d board share = %.2f, want roughly 0.70", size.w, size.h, boardShare)
 		}
-		historyShare := float64(l.history.h) / float64(l.contentH)
-		if historyShare < 0.5 || historyShare > 0.6 {
-			t.Errorf("%dx%d history share = %.2f, want 0.50-0.60", size.w, size.h, historyShare)
+		if l.history.h <= l.input.h {
+			t.Errorf("%dx%d history (%d rows) is not larger than input (%d rows)", size.w, size.h, l.history.h, l.input.h)
 		}
-		if l.input.h < 4 {
+		if l.input.h < 7 {
 			t.Errorf("%dx%d input panel is only %d rows", size.w, size.h, l.input.h)
+		}
+		if l.history.h+l.input.h != l.contentH {
+			t.Errorf("%dx%d sidebar does not fill the content area", size.w, size.h)
 		}
 	}
 }
@@ -203,17 +205,24 @@ func TestTallyStreak(t *testing.T) {
 }
 
 func TestRenderViewFlipsBoard(t *testing.T) {
-	out := stripANSI(renderView(viewState{
-		width:   80,
-		height:  24,
-		game:    game.NewStandard(),
-		level:   4,
-		flipped: true,
-	}))
-	if !strings.Contains(out, "h g f e d c b a") {
-		t.Fatal("flipped view does not reverse the file labels")
+	v := viewState{width: 80, height: 24, game: game.NewStandard(), level: 4, flipped: true}
+	c := renderCanvas(v)
+	frame, ok := boardFrameFor(computeLayout(80, 24), v)
+	if !ok {
+		t.Fatal("no board frame")
 	}
-	if !strings.Contains(out, "1 R N B") {
-		t.Fatal("flipped view does not put White's back rank at the top")
+	// White's back rank (rank 1) must be the top row when flipped.
+	x, y := frame.squareOrigin(0, 0, true)
+	if got := c.cells[y*c.w+x+frame.squareW/2].r; got != 'R' {
+		t.Fatalf("flipped a1 piece = %q, want R", got)
+	}
+	// Files must run h..a left to right on the label row.
+	left := frame.x + frame.squareW/2
+	right := frame.x + 7*frame.squareW + frame.squareW/2
+	if got := c.cells[frame.filesY*c.w+left].r; got != 'h' {
+		t.Fatalf("leftmost file label = %q, want h", got)
+	}
+	if got := c.cells[frame.filesY*c.w+right].r; got != 'a' {
+		t.Fatalf("rightmost file label = %q, want a", got)
 	}
 }

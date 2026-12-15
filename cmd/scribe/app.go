@@ -65,6 +65,7 @@ func runApp(opts appOptions) int {
 		return 1
 	}
 
+	tui.Loading(session, "OPENING YOUR LIBRARY", "local database · no account needed")
 	st, err := openAppStore(opts.dbPath)
 	if err != nil {
 		_ = session.Close()

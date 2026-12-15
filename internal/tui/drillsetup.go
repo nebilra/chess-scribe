@@ -136,22 +136,35 @@ func renderDrillSetup(width, height int, kindIndex, countIndex, row int, opts Dr
 		c.centered(height/2+1, "Need at least 60x18 for setup.", styleDim)
 		return c.String()
 	}
-	c.text(2, 0, "DRILL", styleHeader)
-	c.textN(2, 2, width-4, "targeted practice for the notation you actually use.", styleDim)
+	l := computeLayout(width, height)
+	drawHeader(c, l, "DRILL", "targeted practice for the notation you actually use", "Enter start", styleFaint)
+
+	cardW := 66
+	if cardW > width-6 {
+		cardW = width - 6
+	}
+	x := (width - cardW) / 2
+	y := 3
+	cardH := 9
+	c.fill(x, y, cardW, cardH, activeTheme.surface)
+	c.box(x, y, cardW, cardH, styleLine)
+	c.background(activeTheme.surface)
+	c.text(x+2, y, " DRILL SET ", styleHeader)
 
 	selected := drillKinds[kindIndex]
-	drawSetupRow(c, width, 5, row == 0, 3, 16, "Type", "‹ "+selected.name+" ›", selected.desc)
-	drawSetupRow(c, width, 6, row == 1, 3, 16, "Count", fmt.Sprintf("‹ %d ›", drillCounts[countIndex]), "5, 10, 20 or 30")
+	drawSettingRow(c, x+2, y+2, cardW-4, "Type", "‹ "+selected.name+" ›", selected.desc, row == 0)
+	drawSettingRow(c, x+2, y+4, cardW-4, "Count", fmt.Sprintf("‹ %d ›", drillCounts[countIndex]), "5, 10, 20 or 30", row == 1)
 
 	if !opts.ErrorReplayAvailable {
-		c.textN(3, 9, width-6, "Error replay needs at least one logged mistake.", styleDim)
+		c.textN(x+3, y+7, cardW-6, "Error replay needs at least one logged mistake.", styleFaint)
 	}
+	c.background(activeTheme.background)
+
 	if message != "" {
 		for i, line := range wrapText(message, width-6) {
-			c.textN(3, 11+i, width-6, line, styleAmber)
+			c.textN(3, y+cardH+1+i, width-6, line, styleAmber)
 		}
 	}
-	c.textN(2, height-2, width-4, "Enter start · ←/→ change · ↑↓/jk row · Esc back", styleDim)
-	c.textN(2, height-1, width-4, "Each answer is graded when it is complete.", styleDim)
+	drawFooter(c, l, "Each answer is graded when it is complete.", "Enter start · ←/→ change · ↑↓ row · Esc back", "")
 	return c.String()
 }

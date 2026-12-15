@@ -122,16 +122,16 @@ var pieceAssetNames = map[chess.PieceType]string{
 
 var defaultPiecePalettes = map[chess.Color]piecePalette{
 	chess.White: {
-		outline: rgb{0x3b, 0x2e, 0x22},
-		shade:   rgb{0xcb, 0xb4, 0x8c},
-		fill:    rgb{0xf7, 0xf0, 0xe1},
+		outline: activeTheme.whiteOutline,
+		shade:   activeTheme.whiteShade,
+		fill:    activeTheme.whiteFill,
 	},
-	// Black gets a light rim for contrast on the dark squares; its medium grey
-	// interior matches the updated artwork and contrasts on light squares.
+	// Black gets a light rim for contrast on the dark squares; its ink
+	// interior contrasts on the light squares.
 	chess.Black: {
-		outline: rgb{0xc9, 0xc2, 0xb6},
-		shade:   rgb{0x77, 0x72, 0x80},
-		fill:    rgb{0x53, 0x52, 0x5c},
+		outline: activeTheme.blackOutline,
+		shade:   activeTheme.blackShade,
+		fill:    activeTheme.blackFill,
 	},
 }
 
