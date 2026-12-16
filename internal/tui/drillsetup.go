@@ -47,6 +47,15 @@ func DrillSetup(session *Session, opts DrillSetupOptions) (drill.Kind, int, bool
 		width, height := session.Size()
 		_, _ = io.WriteString(session.output, renderDrillSetup(width, height, kindIndex, countIndex, row, opts, message))
 	}
+	change := func(delta int) {
+		if row == 0 {
+			kindIndex = (kindIndex + delta + len(drillKinds)) % len(drillKinds)
+		} else {
+			countIndex = (countIndex + delta + len(drillCounts)) % len(drillCounts)
+		}
+		message = ""
+		render()
+	}
 	render()
 	for {
 		select {
@@ -74,21 +83,9 @@ func DrillSetup(session *Session, opts DrillSetupOptions) (drill.Kind, int, bool
 				message = ""
 				render()
 			case KeyLeft:
-				if row == 0 {
-					kindIndex = (kindIndex + len(drillKinds) - 1) % len(drillKinds)
-				} else {
-					countIndex = (countIndex + len(drillCounts) - 1) % len(drillCounts)
-				}
-				message = ""
-				render()
+				change(-1)
 			case KeyRight:
-				if row == 0 {
-					kindIndex = (kindIndex + 1) % len(drillKinds)
-				} else {
-					countIndex = (countIndex + 1) % len(drillCounts)
-				}
-				message = ""
-				render()
+				change(1)
 			case KeyEnter:
 				width, height := session.Size()
 				if width < minWidth || height < minHeight {
@@ -119,6 +116,10 @@ func DrillSetup(session *Session, opts DrillSetupOptions) (drill.Kind, int, bool
 					}
 					message = ""
 					render()
+				case 'h', 'H':
+					change(-1)
+				case 'l', 'L':
+					change(1)
 				case 'q', 'Q':
 					return "", 0, false, ErrQuit
 				}
@@ -165,6 +166,6 @@ func renderDrillSetup(width, height int, kindIndex, countIndex, row int, opts Dr
 			c.textN(3, y+cardH+1+i, width-6, line, styleAmber)
 		}
 	}
-	drawFooter(c, l, "Each answer is graded when it is complete.", "Enter start · ←/→ change · ↑↓ row · Esc back", "")
+	drawFooter(c, l, "Each answer is graded when it is complete.", "Enter start · ←/→/hl change · ↑↓/jk row · Esc back", "")
 	return c.String()
 }

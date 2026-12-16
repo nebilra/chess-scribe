@@ -116,7 +116,9 @@ func dailyIntro(session *Session, opts DailyOptions) (start, quit bool, err erro
 				case 'q', 'Q':
 					return false, true, nil
 				case '?':
-					if err := Help(session); err != nil {
+					if err := openHelp(session, func(w, h int) *canvas {
+						return dailyIntroCanvas(w, h, opts)
+					}); err != nil {
 						return false, false, err
 					}
 					render()
@@ -157,11 +159,15 @@ func dailyResult(session *Session, date time.Time, outcome sprintOutcome, summar
 }
 
 func renderDailyIntro(width, height int, opts DailyOptions) string {
+	return dailyIntroCanvas(width, height, opts).String()
+}
+
+func dailyIntroCanvas(width, height int, opts DailyOptions) *canvas {
 	c := newCanvas(width, height)
 	if width < minWidth || height < minHeight {
 		c.centered(height/2-1, "Terminal too small", styleBold)
 		c.centered(height/2+1, fmt.Sprintf("Need at least %dx%d.", minWidth, minHeight), styleDim)
-		return c.String()
+		return c
 	}
 
 	scale := 1
@@ -221,7 +227,7 @@ func renderDailyIntro(width, height int, opts DailyOptions) string {
 		c.textN(1, height-2, width-2, "60 seconds · one scored run · exact answers build the streak", styleFaint)
 	}
 	c.textN(1, height-1, width-2, footer, styleFaint)
-	return c.String()
+	return c
 }
 
 func renderDailyResult(width, height int, date time.Time, outcome sprintOutcome, summary DailySummary, saved bool, note string) string {

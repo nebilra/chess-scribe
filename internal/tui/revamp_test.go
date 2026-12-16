@@ -112,7 +112,7 @@ func TestHintSquaresTintTheBoard(t *testing.T) {
 
 func TestNewScreensFillTerminal(t *testing.T) {
 	screens := map[string]string{
-		"help":    renderHelpView(80, 24),
+		"help":    helpCanvas(80, 24, newCanvas(80, 24)).String(),
 		"notice":  renderNotice(80, 24, "ENGINE UNAVAILABLE", "engine: no stockfish binary found in PATH. Install stockfish or pass --engine PATH."),
 		"loading": renderLoading(80, 24, "STARTING STOCKFISH", "level 4 · preparing a game"),
 	}
@@ -227,4 +227,90 @@ func TestXterm256UsesGreyRampForDarkSurfaces(t *testing.T) {
 	if got := xterm256(rgb{0xe1, 0x85, 0x85}); got < 16 || got > 231 {
 		t.Fatalf("saturated colour %d is not in the colour cube", got)
 	}
+}
+
+func TestHelpModalSitsCenteredOverBackdrop(t *testing.T) {
+	for _, size := range [][2]int{{60, 22}, {80, 24}, {120, 36}} {
+		w, h := size[0], size[1]
+		backdrop := newCanvas(w, h)
+		c := helpCanvas(w, h, backdrop)
+		lines := strings.Split(stripANSI(c.String()), "\r\n")
+		if len(lines) != h {
+			t.Fatalf("%dx%d help rendered %d lines, want %d", w, h, len(lines), h)
+		}
+		top, left := -1, -1
+		for y, line := range lines {
+			if x := runeIndex(line, '╭'); x >= 0 {
+				top, left = y, x
+				break
+			}
+		}
+		if top <= 0 || left <= 0 {
+			t.Fatalf("%dx%d help is not inset from the top-left: top=%d left=%d", w, h, top, left)
+		}
+		bottom, right := -1, -1
+		for y := len(lines) - 1; y >= 0; y-- {
+			if x := runeLastIndex(lines[y], '╯'); x >= 0 {
+				bottom, right = y, x
+				break
+			}
+		}
+		if bottom >= h-1 || right >= w-1 {
+			t.Fatalf("%dx%d help touches the screen edge: bottom=%d right=%d", w, h, bottom, right)
+		}
+		wantW := helpWidth
+		if wantW > w-4 {
+			wantW = w - 4
+		}
+		if bottom-top+1 != helpHeight || right-left+1 != wantW {
+			t.Fatalf("%dx%d help box is %dx%d, want %dx%d", w, h, right-left+1, bottom-top+1, wantW, helpHeight)
+		}
+		for _, want := range []string{"HELP", "WRITING SAN", "KEYS", "MODES", "Free Play", "PgUp/PgDn", "Esc or q closes"} {
+			if !strings.Contains(stripANSI(c.String()), want) {
+				t.Errorf("%dx%d help is missing %q", w, h, want)
+			}
+		}
+	}
+}
+
+func TestHelpModalDimsBackdropWithoutErasingIt(t *testing.T) {
+	previous := activeProfile
+	activeProfile = colorTrue
+	t.Cleanup(func() { activeProfile = previous })
+
+	items := menuItems()
+	indexes := selectable(items)
+	bg := renderHomeCanvas(80, 24, HomeOptions{Stats: "30d exact 93%"}, items, indexes[0])
+	before := bg.cells[1*bg.w+25]
+	c := helpCanvas(80, 24, bg)
+	after := c.cells[1*c.w+25]
+	if after.r != before.r {
+		t.Fatalf("backdrop cell rune changed from %q to %q", before.r, after.r)
+	}
+	if after.fg == before.fg {
+		t.Fatalf("backdrop cell was not dimmed: before %+v after %+v", before.paint, after.paint)
+	}
+	plain := stripANSI(c.String())
+	if !strings.Contains(plain, "Enter open") {
+		t.Fatal("backdrop outside the help box disappeared")
+	}
+}
+
+func runeIndex(s string, target rune) int {
+	for i, r := range []rune(s) {
+		if r == target {
+			return i
+		}
+	}
+	return -1
+}
+
+func runeLastIndex(s string, target rune) int {
+	runes := []rune(s)
+	for i := len(runes) - 1; i >= 0; i-- {
+		if runes[i] == target {
+			return i
+		}
+	}
+	return -1
 }

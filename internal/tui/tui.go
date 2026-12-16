@@ -615,6 +615,8 @@ func Play(session *Session, g *game.Game, cfg PlayConfig) (PlayOutcome, error) {
 		}
 	}
 
+	var helpBackdrop func(width, height int) *canvas
+
 	handlePause := func(k Key) {
 		if confirm != confirmNone {
 			switch {
@@ -669,9 +671,7 @@ func Play(session *Session, g *game.Game, cfg PlayConfig) (PlayOutcome, error) {
 			case "Resign":
 				confirm = confirmResign
 			case "Help":
-				paused = false
-				_ = Help(session)
-				paused = true
+				_ = openHelp(session, helpBackdrop)
 			case "Quit to menu":
 				confirm = confirmQuit
 			}
@@ -773,28 +773,29 @@ func Play(session *Session, g *game.Game, cfg PlayConfig) (PlayOutcome, error) {
 		reanalyze()
 	}
 
-	render := func() {
-		w, h := session.Size()
+	viewFor := func(w, h int, withPause bool) viewState {
 		var pause *pauseView
-		switch {
-		case confirm == confirmResign:
-			pause = &pauseView{
-				Title:  "RESIGN",
-				Prompt: "Resign this game?\nIt counts as a loss. [y/N]",
-			}
-		case confirm == confirmQuit:
-			pause = &pauseView{
-				Title:  "QUIT GAME",
-				Prompt: "Quit to the menu?\nThis game will be abandoned. [y/N]",
-			}
-		case paused:
-			pause = &pauseView{
-				Title:   "PAUSED",
-				Options: pauseOptions(),
-				Index:   pauseIndex,
+		if withPause {
+			switch {
+			case confirm == confirmResign:
+				pause = &pauseView{
+					Title:  "RESIGN",
+					Prompt: "Resign this game?\nIt counts as a loss. [y/N]",
+				}
+			case confirm == confirmQuit:
+				pause = &pauseView{
+					Title:  "QUIT GAME",
+					Prompt: "Quit to the menu?\nThis game will be abandoned. [y/N]",
+				}
+			case paused:
+				pause = &pauseView{
+					Title:   "PAUSED",
+					Options: pauseOptions(),
+					Index:   pauseIndex,
+				}
 			}
 		}
-		_, _ = io.WriteString(session.output, renderView(viewState{
+		return viewState{
 			width:         w,
 			height:        h,
 			game:          g,
@@ -820,7 +821,14 @@ func Play(session *Session, g *game.Game, cfg PlayConfig) (PlayOutcome, error) {
 			historyAuto:   historyAuto,
 			pending:       pending != nil,
 			pause:         pause,
-		}))
+		}
+	}
+	helpBackdrop = func(w, h int) *canvas {
+		return renderCanvas(viewFor(w, h, false))
+	}
+	render := func() {
+		w, h := session.Size()
+		_, _ = io.WriteString(session.output, renderView(viewFor(w, h, true)))
 	}
 
 	ticker := time.NewTicker(110 * time.Millisecond)

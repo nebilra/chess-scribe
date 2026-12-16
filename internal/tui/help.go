@@ -5,15 +5,19 @@ import (
 	"io"
 )
 
-// Help shows the keyboard and notation reference. It shares the caller's
-// session and returns to whatever screen opened it.
-func Help(session *Session) error {
+// openHelp shows the notation and key reference as a centered modal over the
+// screen that opened it. It returns when the modal is closed.
+func openHelp(session *Session, backdrop func(width, height int) *canvas) error {
 	if session == nil {
 		return fmt.Errorf("tui: no session")
 	}
 	render := func() {
 		width, height := session.Size()
-		_, _ = io.WriteString(session.output, renderHelpView(width, height))
+		var bg *canvas
+		if backdrop != nil {
+			bg = backdrop(width, height)
+		}
+		_, _ = io.WriteString(session.output, helpCanvas(width, height, bg).String())
 	}
 	render()
 	for {
@@ -36,26 +40,49 @@ func Help(session *Session) error {
 	}
 }
 
-func renderHelpView(width, height int) string {
-	c := newCanvas(width, height)
-	if width < 60 || height < 18 {
-		c.centered(height/2-1, "Terminal too small", styleBold)
-		c.centered(height/2+1, "Need at least 60x18 for help.", styleDim)
-		return c.String()
+const (
+	helpWidth  = 72
+	helpHeight = 19
+)
+
+// helpCanvas centers the help card over a dimmed copy of the backdrop.
+func helpCanvas(width, height int, backdrop *canvas) *canvas {
+	c := backdrop
+	if c == nil || c.w != width || c.h != height {
+		c = newCanvas(width, height)
+	} else {
+		dimCanvas(c, 58)
+	}
+	if width < 60 || height < helpHeight+2 {
+		c.centered(height/2, "Terminal too small for help", styleBold)
+		return c
 	}
 
-	l := computeLayout(width, height)
-	drawHeader(c, l, "SCRIBE", "help · notation, keys, and modes", "Esc returns", styleFaint)
-	c.fill(0, l.contentY, width, l.contentH, activeTheme.surface)
+	w := helpWidth
+	if w > width-4 {
+		w = width - 4
+	}
+	h := helpHeight
+	x := (width - w) / 2
+	y := (height - h) / 2
+
+	c.fill(x+1, y+1, w, h, activeTheme.background)
+	c.fill(x, y, w, h, activeTheme.surface)
 	c.background(activeTheme.surface)
 	defer c.background(activeTheme.background)
+	c.box(x, y, w, h, styleLineStrong)
 
-	top := l.contentY + 1
-	colW := (width - 7) / 2
-	left := 2
-	right := left + colW + 4
-	drawSection(c, left, top, colW, "writing san")
-	drawSection(c, right, top, colW, "keys")
+	c.text(x+2, y, " HELP ", styleHeader)
+	c.textRight(x+w-3, y, "notation & keys", styleFaint)
+
+	innerX := x + 3
+	innerW := w - 6
+	top := y + 1
+	colGap := 4
+	colW := (innerW - colGap) / 2
+	rightX := innerX + colW + colGap
+	drawSection(c, innerX, top, colW, "writing san")
+	drawSection(c, rightX, top, colW, "keys")
 
 	notation := [][2]string{
 		{"e4", "pawn move"},
@@ -68,13 +95,13 @@ func renderHelpView(width, height int) string {
 		{"+ / #", "check / mate"},
 	}
 	for i, row := range notation {
-		y := top + 2 + i
-		c.textN(left, y, 6, row[0], styleAccent)
-		c.textN(left+7, y, colW-7, row[1], styleDim)
+		yy := top + 1 + i
+		c.textN(innerX, yy, 6, row[0], styleAccent)
+		c.textN(innerX+7, yy, colW-7, row[1], styleDim)
 	}
 
 	keys := [][2]string{
-		{"Enter", "submit the move"},
+		{"Enter", "submit move"},
 		{"?", "next hint"},
 		{"u", "take back"},
 		{"↑", "recall input"},
@@ -83,32 +110,41 @@ func renderHelpView(width, height int) string {
 		{"Esc", "pause menu"},
 		{"Ctrl-C", "quit"},
 	}
-	const keyCol = 12
+	const keyCol = 10
 	for i, row := range keys {
-		y := top + 2 + i
-		c.text(right, y, " "+row[0]+" ", styleSelectedAccent)
-		c.textN(right+keyCol, y, colW-keyCol, row[1], styleDim)
+		yy := top + 1 + i
+		c.textN(rightX, yy, keyCol-1, row[0], styleAccent)
+		c.textN(rightX+keyCol, yy, colW-keyCol, row[1], styleDim)
 	}
 
-	modesY := top + 11
-	drawSection(c, left, modesY, width-4, "modes")
+	modesY := top + 1 + len(notation)
+	drawSection(c, innerX, modesY, innerW, "modes")
 	modes := [][2]string{
 		{"Free Play", "a game. mistakes are coaching."},
 		{"Score Sheet", "three strikes. no hints or takebacks."},
 		{"Sprint", "60 seconds of notation. 100 a move."},
 		{"Daily", "one date-seeded sheet a day."},
 		{"Drill", "targeted practice, including reading."},
-		{"Progress", "your last 30 days and per-mode splits."},
+		{"Progress", "your last 30 days, per mode."},
 	}
 	for i, row := range modes {
-		y := modesY + 1 + i
-		if y >= l.footerY-1 {
-			break
-		}
-		c.textN(left, y, 14, row[0], styleNone)
-		c.textN(left+15, y, width-left-17, row[1], styleFaint)
+		yy := modesY + 1 + i
+		c.textN(innerX, yy, 13, row[0], styleNone)
+		c.textN(innerX+13, yy, innerW-13, row[1], styleFaint)
 	}
 
-	drawFooter(c, l, "Complete moves submit automatically.", "", "SAN is lower case; zeros work for castling. · Esc or q returns.")
-	return c.String()
+	c.textN(innerX, y+h-2, innerW, "Esc or q closes", styleFaint)
+	return c
+}
+
+// dimCanvas blends every cell toward the app background so the modal reads as
+// the active surface while the screen behind it stays recognizable.
+func dimCanvas(c *canvas, percent int) {
+	bg := activeTheme.background
+	for i := range c.cells {
+		cell := &c.cells[i]
+		cell.fg = mixRGB(cell.fg, bg, percent)
+		cell.bg = mixRGB(cell.bg, bg, percent)
+		cell.bold = false
+	}
 }

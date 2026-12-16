@@ -201,11 +201,15 @@ func formatInt(value int) string {
 }
 
 func renderSprintIntro(width, height int, top []SprintScore, duration time.Duration) string {
+	return sprintIntroCanvas(width, height, top, duration).String()
+}
+
+func sprintIntroCanvas(width, height int, top []SprintScore, duration time.Duration) *canvas {
 	c := newCanvas(width, height)
 	if width < minWidth || height < minHeight {
 		c.centered(height/2-1, "Terminal too small", styleBold)
 		c.centered(height/2+1, fmt.Sprintf("Need at least %dx%d.", minWidth, minHeight), styleDim)
-		return c.String()
+		return c
 	}
 
 	scale := 1
@@ -241,7 +245,7 @@ func renderSprintIntro(width, height int, top []SprintScore, duration time.Durat
 	c.textN(left, topY+10, leftW+12, "Press Enter when you are ready.", styleAccent)
 	c.textN(1, height-2, width-2, "100 a move · +10 per streak · −50 a miss · clock starts on first key", styleFaint)
 	c.textN(1, height-1, width-2, "Enter start · Esc back · q quit", styleFaint)
-	return c.String()
+	return c
 }
 
 func renderSprintResult(width, height int, score sprint.Score, top []SprintScore, misses []sprintMiss, newBest bool, note string) string {

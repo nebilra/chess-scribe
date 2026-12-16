@@ -189,3 +189,152 @@ func TestHomeDailyChoice(t *testing.T) {
 		t.Fatalf("choice = %v, want Daily", choice)
 	}
 }
+
+func TestSetupVimAdjustsLevelAndColor(t *testing.T) {
+	session, keys, _ := playTestSession(t)
+	keys <- Key{Code: KeyRune, Rune: 'l'}
+	keys <- Key{Code: KeyRune, Rune: 'h'}
+	keys <- Key{Code: KeyRune, Rune: 'j'}
+	keys <- Key{Code: KeyRune, Rune: 'h'}
+	keys <- Key{Code: KeyEnter}
+	settings, start, err := Setup(session, SetupOptions{
+		Mode:        ModeFreePlay,
+		Level:       4,
+		PlayerColor: chess.White,
+		EngineReady: true,
+	})
+	if err != nil {
+		t.Fatalf("Setup: %v", err)
+	}
+	if !start {
+		t.Fatal("Setup did not start")
+	}
+	if settings.Level != 4 {
+		t.Fatalf("level = %d, want 4 after l then h", settings.Level)
+	}
+	if settings.PlayerColor != chess.Black {
+		t.Fatalf("colour = %v, want Black after h on the colour row", settings.PlayerColor)
+	}
+}
+
+func TestSetupLevelClampsAtBounds(t *testing.T) {
+	t.Run("minimum", func(t *testing.T) {
+		session, keys, _ := playTestSession(t)
+		keys <- Key{Code: KeyRune, Rune: 'h'}
+		keys <- Key{Code: KeyLeft}
+		keys <- Key{Code: KeyEnter}
+		settings, start, err := Setup(session, SetupOptions{
+			Mode: ModeFreePlay, Level: 1, PlayerColor: chess.White, EngineReady: true,
+		})
+		if err != nil || !start {
+			t.Fatalf("Setup: start=%v err=%v", start, err)
+		}
+		if settings.Level != 1 {
+			t.Fatalf("level = %d, want clamped at 1", settings.Level)
+		}
+	})
+	t.Run("maximum", func(t *testing.T) {
+		session, keys, _ := playTestSession(t)
+		keys <- Key{Code: KeyRune, Rune: 'l'}
+		keys <- Key{Code: KeyRight}
+		keys <- Key{Code: KeyEnter}
+		settings, start, err := Setup(session, SetupOptions{
+			Mode: ModeFreePlay, Level: 12, PlayerColor: chess.White, EngineReady: true,
+		})
+		if err != nil || !start {
+			t.Fatalf("Setup: start=%v err=%v", start, err)
+		}
+		if settings.Level != 12 {
+			t.Fatalf("level = %d, want clamped at 12", settings.Level)
+		}
+	})
+}
+
+func TestSetupLevelArrowsHideAtBounds(t *testing.T) {
+	rowAt := func(level int) string {
+		out := stripANSI(renderSetupView(80, 24, GameSettings{
+			Mode: ModeFreePlay, Level: level, PlayerColor: chess.White,
+		}, SetupOptions{EngineReady: true}, 0, "", styleNone))
+		for _, line := range strings.Split(out, "\r\n") {
+			if strings.Contains(line, "Opponent") {
+				return line
+			}
+		}
+		t.Fatalf("setup at level %d has no Opponent row", level)
+		return ""
+	}
+	low := rowAt(1)
+	if !strings.Contains(low, "Level 1") || !strings.Contains(low, "›") || strings.Contains(low, "‹") {
+		t.Fatalf("level 1 row should only offer increase: %q", low)
+	}
+	high := rowAt(12)
+	if !strings.Contains(high, "Level 12") || !strings.Contains(high, "‹") || strings.Contains(high, "›") {
+		t.Fatalf("level 12 row should only offer decrease: %q", high)
+	}
+	mid := rowAt(5)
+	if !strings.Contains(mid, "‹") || !strings.Contains(mid, "›") {
+		t.Fatalf("level 5 row should offer both directions: %q", mid)
+	}
+	out := stripANSI(renderSetupView(80, 24, GameSettings{
+		Mode: ModeFreePlay, Level: 5, PlayerColor: chess.White,
+	}, SetupOptions{EngineReady: true}, 0, "", styleNone))
+	if strings.Contains(out, "━") {
+		t.Fatal("setup still renders the 1-12 level ladder")
+	}
+}
+
+func TestDrillSetupVimAdjustsValues(t *testing.T) {
+	session, keys, _ := playTestSession(t)
+	keys <- Key{Code: KeyRune, Rune: 'l'}
+	keys <- Key{Code: KeyRune, Rune: 'j'}
+	keys <- Key{Code: KeyRune, Rune: 'l'}
+	keys <- Key{Code: KeyEnter}
+	kind, count, start, err := DrillSetup(session, DrillSetupOptions{})
+	if err != nil {
+		t.Fatalf("DrillSetup: %v", err)
+	}
+	if !start || kind != drill.Ambiguity || count != 20 {
+		t.Fatalf("drill setup = %s/%d, start %v; want Ambiguity/20", kind, count, start)
+	}
+}
+
+func TestHomeOmitsKeyboardCardAndUsesCompactHeading(t *testing.T) {
+	items := menuItems()
+	indexes := selectable(items)
+	out := stripANSI(renderHomeView(120, 36, HomeOptions{
+		Stats: "30d exact 93%", Engine: "Stockfish ready",
+	}, items, indexes[0]))
+	if strings.Contains(out, "KEYBOARD") {
+		t.Fatal("home still renders the keyboard help section")
+	}
+	if !strings.Contains(out, "THE LOOP") || !strings.Contains(out, "A TIP") {
+		t.Fatal("home lost its non-help card content")
+	}
+	if !strings.Contains(out, "? help") {
+		t.Fatal("home footer no longer tells players that ? opens help")
+	}
+	lines := strings.Split(out, "\r\n")
+	tag := -1
+	for i, line := range lines {
+		if strings.Contains(line, "type the moves. learn the notation.") {
+			tag = i
+			break
+		}
+	}
+	if tag < 0 {
+		t.Fatal("home tagline disappeared")
+	}
+	blockRows := 0
+	for i := tag - 1; i >= 0; i-- {
+		if strings.Contains(lines[i], "█") {
+			blockRows++
+			continue
+		}
+		if blockRows > 0 {
+			break
+		}
+	}
+	if blockRows != 7 {
+		t.Fatalf("home heading is %d rows tall, want the compact 7-row wordmark", blockRows)
+	}
+}

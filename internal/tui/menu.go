@@ -119,7 +119,9 @@ func Home(session *Session, opts HomeOptions) (HomeChoice, error) {
 				case 'q', 'Q':
 					return ChoiceQuit, nil
 				case '?':
-					if err := Help(session); err != nil {
+					if err := openHelp(session, func(w, h int) *canvas {
+						return renderHomeCanvas(w, h, opts, items, indexes[selected])
+					}); err != nil {
 						return ChoiceQuit, err
 					}
 					render()
@@ -132,11 +134,15 @@ func Home(session *Session, opts HomeOptions) (HomeChoice, error) {
 }
 
 func renderHomeView(width, height int, opts HomeOptions, items []menuItem, selected int) string {
+	return renderHomeCanvas(width, height, opts, items, selected).String()
+}
+
+func renderHomeCanvas(width, height int, opts HomeOptions, items []menuItem, selected int) *canvas {
 	c := newCanvas(width, height)
 	if width < 60 || height < 22 {
 		c.centered(height/2-1, "Terminal too small", styleBold)
 		c.centered(height/2+1, "Need at least 60x22 for the menu.", styleDim)
-		return c.String()
+		return c
 	}
 
 	gridW := width - 8
@@ -154,21 +160,24 @@ func renderHomeView(width, height int, opts HomeOptions, items []menuItem, selec
 		rightX = gridX + leftW + 4
 	}
 
-	scale := 1
-	if height >= 32 && leftW >= brandWidth("SCRIBE")*2 {
-		scale = 2
-	}
-	heroY := 1
-	brandW := brandWidth("SCRIBE") * scale
-	drawBrandScaled(c, gridX+(leftW-brandW)/2, heroY, "SCRIBE", scale, styleHeader)
-	tagY := heroY + 7*scale + 1
-	c.textN(gridX+(leftW-len([]rune("type the moves. learn the notation.")))/2, tagY, leftW, "type the moves. learn the notation.", styleDim)
-
-	menuTop := tagY + 2
 	extra := 0
 	if height >= 34 {
 		extra = 1
 	}
+	// Center the brand and menu in the space above the status lines. The
+	// wordmark stays at one scale on every terminal; the tall version
+	// dominated the page.
+	blockH := 10 + len(items) + extra
+	heroY := (height - 3 - blockH) / 2
+	if heroY < 1 {
+		heroY = 1
+	}
+	brandW := brandWidth("SCRIBE")
+	drawBrandScaled(c, gridX+(leftW-brandW)/2, heroY, "SCRIBE", 1, styleHeader)
+	tagY := heroY + 7 + 1
+	c.textN(gridX+(leftW-len([]rune("type the moves. learn the notation.")))/2, tagY, leftW, "type the moves. learn the notation.", styleDim)
+
+	menuTop := tagY + 2
 	cursor := menuTop
 	for i, item := range items {
 		if item.heading && i > 0 {
@@ -204,8 +213,8 @@ func renderHomeView(width, height int, opts HomeOptions, items []menuItem, selec
 
 	if rightW > 0 {
 		cardH := cursor - heroY
-		if cardH > 24 {
-			cardH = 24
+		if cardH > 15 {
+			cardH = 15
 		}
 		drawHomeCard(c, rightX, heroY, rightW, cardH)
 	}
@@ -231,7 +240,7 @@ func renderHomeView(width, height int, opts HomeOptions, items []menuItem, selec
 		c.textN(4, infoY+1, width-6, engine, engineStyle)
 	}
 	c.textRight(width-2, height-1, "↑↓/jk select · Enter open · ? help · q quit", styleFaint)
-	return c.String()
+	return c
 }
 
 func drawHomeCard(c *canvas, x, y, w, h int) {
@@ -271,21 +280,6 @@ func drawHomeCard(c *canvas, x, y, w, h int) {
 		row++
 	}
 
-	if row+6 < y+h {
-		row += 2
-		drawSection(c, innerX, row, innerW, "keyboard")
-		row++
-		keys := [][2]string{
-			{"Enter", "open"},
-			{"?", "help"},
-			{"q", "quit"},
-		}
-		for _, key := range keys {
-			c.textN(innerX, row, 7, key[0], styleAccent)
-			c.textN(innerX+8, row, innerW-8, key[1], styleFaint)
-			row++
-		}
-	}
 	if y+h-2 > row {
 		c.textN(innerX, y+h-2, innerW, "● local-first · no account", styleFaint)
 	}
@@ -342,6 +336,11 @@ func Setup(session *Session, opts SetupOptions) (GameSettings, bool, error) {
 		width, height := session.Size()
 		_, _ = io.WriteString(session.output, renderSetupView(width, height, settings, opts, row, message, messageStyle))
 	}
+	change := func(delta int) {
+		changeSetup(&settings, row, delta)
+		message = ""
+		render()
+	}
 	render()
 	for {
 		select {
@@ -369,13 +368,9 @@ func Setup(session *Session, opts SetupOptions) (GameSettings, bool, error) {
 				message = ""
 				render()
 			case KeyLeft:
-				changeSetup(&settings, row, -1)
-				message = ""
-				render()
+				change(-1)
 			case KeyRight:
-				changeSetup(&settings, row, 1)
-				message = ""
-				render()
+				change(1)
 			case KeyEnter:
 				width, height := session.Size()
 				if width < minWidth || height < minHeight {
@@ -407,6 +402,10 @@ func Setup(session *Session, opts SetupOptions) (GameSettings, bool, error) {
 					}
 					message = ""
 					render()
+				case 'h', 'H':
+					change(-1)
+				case 'l', 'L':
+					change(1)
 				case 'q', 'Q':
 					return GameSettings{}, false, ErrQuit
 				}
@@ -421,10 +420,10 @@ func changeSetup(settings *GameSettings, row, delta int) {
 	if row == 0 {
 		settings.Level += delta
 		if settings.Level < 1 {
-			settings.Level = 12
+			settings.Level = 1
 		}
 		if settings.Level > 12 {
-			settings.Level = 1
+			settings.Level = 12
 		}
 		return
 	}
@@ -465,8 +464,7 @@ func renderSetupView(width, height int, settings GameSettings, opts SetupOptions
 	c.textN(x+3, y+1, cardW-6, rule, styleDim)
 
 	levelRow := y + 3
-	drawSettingRow(c, x+2, levelRow, cardW-4, "Opponent", fmt.Sprintf("‹ Level %d ›", settings.Level), levelBlurb(settings.Level), row == 0)
-	drawLevelLadder(c, x+3, levelRow+1, cardW-6, settings.Level)
+	drawSettingRow(c, x+2, levelRow, cardW-4, "Opponent", levelSettingValue(settings.Level), levelBlurb(settings.Level), row == 0)
 
 	colourRow := y + 5
 	colourNote := "you move first · board at the bottom"
@@ -500,7 +498,7 @@ func renderSetupView(width, height int, settings GameSettings, opts SetupOptions
 			c.textN(3, infoY+i, width-6, line, messageStyle)
 		}
 	}
-	drawFooter(c, l, "Level is fixed per game.", "Enter start · ←/→ change · ↑↓/jk row · Esc back", "Change the level between games.")
+	drawFooter(c, l, "Level is fixed per game.", "Enter start · ←/→/hl change · ↑↓/jk row · Esc back", "Change the level between games.")
 	return c.String()
 }
 
@@ -527,22 +525,15 @@ func drawSettingRow(c *canvas, x, y, w int, label, value, note string, selected 
 	}
 }
 
-func drawLevelLadder(c *canvas, x, y, w, level int) {
-	if w < 20 {
-		return
+func levelSettingValue(level int) string {
+	left, right := "‹", "›"
+	if level <= 1 {
+		left = " "
 	}
-	c.textN(x, y, 2, "1", styleFaint)
-	cx := x + 3
-	for i := 1; i <= 12; i++ {
-		glyph := '─'
-		s := styleLine
-		if i <= level {
-			glyph = '━'
-			s = styleAccent
-		}
-		c.set(cx+i-1, y, glyph, s)
+	if level >= 12 {
+		right = " "
 	}
-	c.textN(cx+13, y, 3, "12", styleFaint)
+	return fmt.Sprintf("%s Level %d %s", left, level, right)
 }
 
 func levelBlurb(level int) string {

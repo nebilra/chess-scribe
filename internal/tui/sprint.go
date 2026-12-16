@@ -149,7 +149,9 @@ func sprintIntro(session *Session, duration time.Duration, top []SprintScore) (s
 				case 'q', 'Q':
 					return false, true, nil
 				case '?':
-					if err := Help(session); err != nil {
+					if err := openHelp(session, func(w, h int) *canvas {
+						return sprintIntroCanvas(w, h, top, duration)
+					}); err != nil {
 						return false, false, err
 					}
 					render()

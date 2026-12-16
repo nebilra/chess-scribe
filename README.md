@@ -207,7 +207,9 @@ sheet or scripting a batch of moves.
 ### TUI keys
 
 Menu: `↑`/`↓` or `j`/`k` select, `Enter` open, `?` help, `q` quit. Setup and
-pause screens accept `j`/`k` as well as the arrow keys.
+pause screens accept `j`/`k` as well as the arrow keys. On setup screens,
+`←`/`→` or `h`/`l` adjust the selected value; the level stops at 1 and 12. Help
+opens as a centered overlay over the current screen.
 
 In a game:
 
