@@ -54,11 +54,11 @@ func renderNotice(width, height int, title, message string) string {
 	x := (width - cardW) / 2
 	y := (height - cardH) / 2
 
-	c.fill(x+1, y+1, cardW, cardH, activeTheme.background)
-	c.fill(x, y, cardW, cardH, activeTheme.surface)
+	c.fill(x+1, y+1, cardW, cardH, activeTheme.Background)
+	c.fill(x, y, cardW, cardH, activeTheme.Surface)
 	c.box(x, y, cardW, cardH, styleLineStrong)
-	c.background(activeTheme.surface)
-	defer c.background(activeTheme.background)
+	c.background(activeTheme.Surface)
+	defer c.background(activeTheme.Background)
 
 	c.textN(x+2, y, cardW-4, " NOTICE ", styleHeader)
 	c.textN(x+3, y+2, cardW-6, title, styleRed)

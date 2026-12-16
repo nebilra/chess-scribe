@@ -205,9 +205,9 @@ func dailyIntroCanvas(width, height int, opts DailyOptions) *canvas {
 	if boxW < 20 {
 		boxW = 20
 	}
-	c.fill(right, topY-1, boxW, 8, activeTheme.surface)
+	c.fill(right, topY-1, boxW, 8, activeTheme.Surface)
 	c.box(right, topY-1, boxW, 8, styleLine)
-	c.background(activeTheme.surface)
+	c.background(activeTheme.Surface)
 	c.text(right+2, topY-1, " TODAY ", styleHeader)
 	c.textN(right+2, topY+1, boxW-4, opts.Date.Format("Mon 2 Jan 2006"), styleNone)
 	if opts.Completed != nil {
@@ -217,7 +217,7 @@ func dailyIntroCanvas(width, height int, opts DailyOptions) *canvas {
 	}
 	c.textN(right+2, topY+3, boxW-4, fmt.Sprintf("streak %d %s", opts.Streak, plural(opts.Streak, "day", "days")), styleDim)
 	c.textN(right+2, topY+4, boxW-4, "best "+formatInt(opts.Best), styleFaint)
-	c.background(activeTheme.background)
+	c.background(activeTheme.Background)
 
 	footer := "Enter play · Esc back · q quit"
 	if opts.Completed != nil {
@@ -261,16 +261,16 @@ func renderDailyResult(width, height int, date time.Time, outcome sprintOutcome,
 	if boxW < 20 {
 		boxW = 20
 	}
-	c.fill(right, 2, boxW, 8, activeTheme.surface)
+	c.fill(right, 2, boxW, 8, activeTheme.Surface)
 	c.box(right, 2, boxW, 8, styleLine)
-	c.background(activeTheme.surface)
+	c.background(activeTheme.Surface)
 	c.text(right+2, 2, " DAILY ", styleHeader)
 	c.textN(right+2, 4, boxW-4, fmt.Sprintf("streak %d %s", summary.Streak, plural(summary.Streak, "day", "days")), styleBold)
 	c.textN(right+2, 5, boxW-4, "best "+formatInt(summary.Best), styleDim)
 	if saved {
 		c.textN(right+2, 7, boxW-4, "Saved to today's sheet.", styleGreen)
 	}
-	c.background(activeTheme.background)
+	c.background(activeTheme.Background)
 
 	if note != "" {
 		c.textN(1, height-2, width-2, note, styleRed)

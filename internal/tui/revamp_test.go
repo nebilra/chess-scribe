@@ -216,15 +216,15 @@ func TestGameOverNextActionsStayWhole(t *testing.T) {
 }
 
 func TestXterm256UsesGreyRampForDarkSurfaces(t *testing.T) {
-	background := xterm256(activeTheme.background)
-	surfaceAlt := xterm256(activeTheme.surfaceAlt)
+	background := xterm256(activeTheme.Background)
+	surfaceAlt := xterm256(activeTheme.SurfaceAlt)
 	if background < 232 || surfaceAlt < 232 {
 		t.Fatalf("dark surfaces did not use the grey ramp: %d, %d", background, surfaceAlt)
 	}
 	if background == surfaceAlt {
 		t.Fatalf("background and raised surface quantised to the same colour (%d)", background)
 	}
-	if got := xterm256(rgb{0xe1, 0x85, 0x85}); got < 16 || got > 231 {
+	if got := xterm256(rgb{R: 0xe1, G: 0x85, B: 0x85}); got < 16 || got > 231 {
 		t.Fatalf("saturated colour %d is not in the colour cube", got)
 	}
 }

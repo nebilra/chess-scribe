@@ -4,17 +4,17 @@ import (
 	"os"
 	"strconv"
 	"strings"
+
+	"github.com/patrix/chess-scribe/internal/tui/themes"
 )
 
-type rgb struct {
-	r, g, b uint8
-}
+type rgb = themes.RGB
 
 func mixRGB(a, b rgb, percent int) rgb {
 	mix := func(x, y uint8) uint8 {
 		return uint8((int(x)*(100-percent) + int(y)*percent) / 100)
 	}
-	return rgb{mix(a.r, b.r), mix(a.g, b.g), mix(a.b, b.b)}
+	return rgb{R: mix(a.R, b.R), G: mix(a.G, b.G), B: mix(a.B, b.B)}
 }
 
 // colorProfile is how much colour the terminal can be trusted with. Everything
@@ -58,91 +58,39 @@ func detectColorProfile() colorProfile {
 
 var activeProfile = detectColorProfile()
 
-type theme struct {
-	background   rgb
-	surface      rgb
-	surfaceAlt   rgb
-	border       rgb
-	borderStrong rgb
+type theme = themes.Theme
 
-	text  rgb
-	dim   rgb
-	faint rgb
-
-	accent rgb
-	info   rgb
-	green  rgb
-	amber  rgb
-	red    rgb
-
-	checkBackground rgb
-	checkText       rgb
-
-	boardLight rgb
-	boardDark  rgb
-	lastMove   rgb
-	checkTint  rgb
-	selectTint rgb
-
-	whiteFill    rgb
-	whiteShade   rgb
-	whiteOutline rgb
-	blackFill    rgb
-	blackShade   rgb
-	blackOutline rgb
-
-	pieceShadowLight rgb
-	pieceShadowDark  rgb
-}
-
-func darkTheme() theme {
-	return theme{
-		background:   rgb{0x14, 0x11, 0x0e},
-		surface:      rgb{0x1e, 0x1a, 0x15},
-		surfaceAlt:   rgb{0x2c, 0x25, 0x1d},
-		border:       rgb{0x3d, 0x34, 0x29},
-		borderStrong: rgb{0x5a, 0x4b, 0x39},
-
-		text:  rgb{0xf1, 0xe7, 0xd6},
-		dim:   rgb{0xbc, 0xae, 0x99},
-		faint: rgb{0x8d, 0x7f, 0x6c},
-
-		accent: rgb{0xd6, 0xae, 0x66},
-		info:   rgb{0x86, 0xae, 0xc9},
-		green:  rgb{0x93, 0xc4, 0x9a},
-		amber:  rgb{0xe3, 0xa4, 0x5f},
-		red:    rgb{0xde, 0x85, 0x78},
-
-		checkBackground: rgb{0x5c, 0x27, 0x22},
-		checkText:       rgb{0xff, 0xed, 0xe1},
-
-		boardLight: rgb{0xe9, 0xd3, 0xae},
-		boardDark:  rgb{0xb3, 0x83, 0x5b},
-		lastMove:   rgb{0xf2, 0xbd, 0x4f},
-		checkTint:  rgb{0xd3, 0x54, 0x4a},
-		selectTint: rgb{0x5a, 0x9b, 0xc7},
-
-		whiteFill:    rgb{0xfb, 0xf6, 0xeb},
-		whiteShade:   rgb{0xd3, 0xbd, 0x9b},
-		whiteOutline: rgb{0x33, 0x26, 0x1b},
-		blackFill:    rgb{0x24, 0x1c, 0x16},
-		blackShade:   rgb{0x6b, 0x59, 0x4a},
-		blackOutline: rgb{0xf0, 0xe1, 0xc8},
-
-		pieceShadowLight: rgb{0x2e, 0x23, 0x19},
-		pieceShadowDark:  rgb{0xf0, 0xe2, 0xca},
-	}
-}
-
-var activeTheme = darkTheme()
+var activeTheme = themes.Default()
 
 // Keep the board colours addressable for the renderer and its tests.
 var (
-	lightSquare = activeTheme.boardLight
-	darkSquare  = activeTheme.boardDark
-	goldTint    = activeTheme.lastMove
-	checkTint   = activeTheme.checkTint
+	lightSquare = activeTheme.BoardLight
+	darkSquare  = activeTheme.BoardDark
+	goldTint    = activeTheme.LastMove
+	checkTint   = activeTheme.CheckTint
 )
+
+// SetTheme switches the active palette by ID, display name, or alias. It
+// updates every colour derived from the theme and reports whether the name
+// matched a known scheme.
+func SetTheme(name string) bool {
+	next, ok := themes.Lookup(name)
+	if !ok {
+		return false
+	}
+	activeTheme = next
+	lightSquare = next.BoardLight
+	darkSquare = next.BoardDark
+	goldTint = next.LastMove
+	checkTint = next.CheckTint
+	activePieceTheme.palettes = piecePalettesFor(next)
+	return true
+}
+
+// CurrentTheme returns the ID of the active palette.
+func CurrentTheme() string {
+	return activeTheme.ID
+}
 
 // style is a semantic token, not a colour. Screens ask for a role; the theme
 // decides everything that role looks like.
@@ -185,55 +133,55 @@ type paint struct {
 
 func stylePaint(s style) paint {
 	t := activeTheme
-	p := paint{fg: t.text, bg: t.background}
+	p := paint{fg: t.Text, bg: t.Background}
 	switch s {
 	case styleDim:
-		p.fg = t.dim
+		p.fg = t.Dim
 	case styleFaint:
-		p.fg = t.faint
+		p.fg = t.Faint
 	case styleLine:
-		p.fg = t.border
+		p.fg = t.Border
 	case styleLineStrong:
-		p.fg = t.borderStrong
+		p.fg = t.BorderStrong
 	case styleBold:
 		p.bold = true
 	case styleLabel:
-		p.fg = t.dim
+		p.fg = t.Dim
 		p.bold = true
 	case styleHeader:
-		p.fg = t.accent
+		p.fg = t.Accent
 		p.bold = true
 	case styleAccent:
-		p.fg = t.accent
+		p.fg = t.Accent
 	case styleInfo:
-		p.fg = t.info
+		p.fg = t.Info
 	case styleGreen:
-		p.fg = t.green
+		p.fg = t.Green
 	case styleAmber:
-		p.fg = t.amber
+		p.fg = t.Amber
 	case styleRed:
-		p.fg = t.red
+		p.fg = t.Red
 	case styleCheck:
-		p.fg = t.checkText
-		p.bg = t.checkBackground
+		p.fg = t.CheckText
+		p.bg = t.CheckBackground
 		p.bold = true
 	case styleHighlight:
-		p.fg = t.accent
-		p.bg = t.surfaceAlt
+		p.fg = t.Accent
+		p.bg = t.SurfaceAlt
 		p.bold = true
 	case styleSelected:
-		p.fg = t.text
-		p.bg = t.surfaceAlt
+		p.fg = t.Text
+		p.bg = t.SurfaceAlt
 	case styleSelectedAccent:
-		p.fg = t.accent
-		p.bg = t.surfaceAlt
+		p.fg = t.Accent
+		p.bg = t.SurfaceAlt
 		p.bold = true
 	case styleSelectedDim:
-		p.fg = t.dim
-		p.bg = t.surfaceAlt
+		p.fg = t.Dim
+		p.bg = t.SurfaceAlt
 	case styleSelectedDanger:
-		p.fg = t.red
-		p.bg = t.surfaceAlt
+		p.fg = t.Red
+		p.bg = t.SurfaceAlt
 		p.bold = true
 	}
 	if activeProfile == colorNone {
@@ -287,11 +235,11 @@ func appendColor(b *strings.Builder, c rgb, background bool) {
 		} else {
 			b.WriteString(";38;2;")
 		}
-		b.WriteString(strconv.Itoa(int(c.r)))
+		b.WriteString(strconv.Itoa(int(c.R)))
 		b.WriteByte(';')
-		b.WriteString(strconv.Itoa(int(c.g)))
+		b.WriteString(strconv.Itoa(int(c.G)))
 		b.WriteByte(';')
-		b.WriteString(strconv.Itoa(int(c.b)))
+		b.WriteString(strconv.Itoa(int(c.B)))
 	case color256:
 		if background {
 			b.WriteString(";48;5;")
@@ -336,12 +284,12 @@ func xterm256(c rgb) int {
 		}
 		return uint8(55 + l*40)
 	}
-	rl, gl, bl := level(c.r), level(c.g), level(c.b)
-	cube := rgb{cubeValue(rl), cubeValue(gl), cubeValue(bl)}
+	rl, gl, bl := level(c.R), level(c.G), level(c.B)
+	cube := rgb{R: cubeValue(rl), G: cubeValue(gl), B: cubeValue(bl)}
 	best := 16 + 36*rl + 6*gl + bl
 	bestDistance := colorDistance(c, cube)
 
-	average := (int(c.r) + int(c.g) + int(c.b)) / 3
+	average := (int(c.R) + int(c.G) + int(c.B)) / 3
 	grayIndex := 232
 	if average > 8 {
 		grayIndex = 232 + (average-8+5)/10
@@ -350,32 +298,32 @@ func xterm256(c rgb) int {
 		}
 	}
 	gray := uint8(8 + (grayIndex-232)*10)
-	if distance := colorDistance(c, rgb{gray, gray, gray}); distance < bestDistance {
+	if distance := colorDistance(c, rgb{R: gray, G: gray, B: gray}); distance < bestDistance {
 		best = grayIndex
 	}
 	return best
 }
 
 func colorDistance(a, b rgb) int {
-	dr := int(a.r) - int(b.r)
-	dg := int(a.g) - int(b.g)
-	db := int(a.b) - int(b.b)
+	dr := int(a.R) - int(b.R)
+	dg := int(a.G) - int(b.G)
+	db := int(a.B) - int(b.B)
 	return dr*dr + dg*dg + db*db
 }
 
 var ansiPalette = [16]rgb{
-	{0x00, 0x00, 0x00}, {0x80, 0x00, 0x00}, {0x00, 0x80, 0x00}, {0x80, 0x80, 0x00},
-	{0x00, 0x00, 0x80}, {0x80, 0x00, 0x80}, {0x00, 0x80, 0x80}, {0xc0, 0xc0, 0xc0},
-	{0x80, 0x80, 0x80}, {0xff, 0x00, 0x00}, {0x00, 0xff, 0x00}, {0xff, 0xff, 0x00},
-	{0x00, 0x00, 0xff}, {0xff, 0x00, 0xff}, {0x00, 0xff, 0xff}, {0xff, 0xff, 0xff},
+	{R: 0x00, G: 0x00, B: 0x00}, {R: 0x80, G: 0x00, B: 0x00}, {R: 0x00, G: 0x80, B: 0x00}, {R: 0x80, G: 0x80, B: 0x00},
+	{R: 0x00, G: 0x00, B: 0x80}, {R: 0x80, G: 0x00, B: 0x80}, {R: 0x00, G: 0x80, B: 0x80}, {R: 0xc0, G: 0xc0, B: 0xc0},
+	{R: 0x80, G: 0x80, B: 0x80}, {R: 0xff, G: 0x00, B: 0x00}, {R: 0x00, G: 0xff, B: 0x00}, {R: 0xff, G: 0xff, B: 0x00},
+	{R: 0x00, G: 0x00, B: 0xff}, {R: 0xff, G: 0x00, B: 0xff}, {R: 0x00, G: 0xff, B: 0xff}, {R: 0xff, G: 0xff, B: 0xff},
 }
 
 func ansi16(c rgb) int {
 	best, bestDistance := 0, 1<<30
 	for i, candidate := range ansiPalette {
-		dr := int(c.r) - int(candidate.r)
-		dg := int(c.g) - int(candidate.g)
-		db := int(c.b) - int(candidate.b)
+		dr := int(c.R) - int(candidate.R)
+		dg := int(c.G) - int(candidate.G)
+		db := int(c.B) - int(candidate.B)
 		distance := dr*dr + dg*dg + db*db
 		if distance < bestDistance {
 			best, bestDistance = i, distance

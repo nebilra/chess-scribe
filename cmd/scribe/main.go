@@ -13,6 +13,7 @@ import (
 	"github.com/patrix/chess-scribe/internal/engine"
 	"github.com/patrix/chess-scribe/internal/san"
 	"github.com/patrix/chess-scribe/internal/tui"
+	"github.com/patrix/chess-scribe/internal/tui/themes"
 )
 
 func main() {
@@ -51,6 +52,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	levelFlag := flags.Int("level", engine.DefaultLevel, "engine level 1-12")
 	colorFlag := flags.String("color", "white", "player colour: white or black")
 	noPixel := flags.Bool("no-pixel", false, "use the text board instead of pixel sprites")
+	themeFlag := flags.String("theme", "", "TUI colour theme")
 	flags.Usage = func() { printUsage(stderr) }
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -96,6 +98,11 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "invalid colour %q: use white or black\n", *colorFlag)
 		return 2
 	}
+	themeID, ok := parseTheme(*themeFlag)
+	if !ok {
+		fmt.Fprintf(stderr, "invalid theme %q: choose %s\n", *themeFlag, themeCatalog())
+		return 2
+	}
 	if !tui.Available(stdin, stdout) {
 		printUsage(stdout)
 		return 0
@@ -108,6 +115,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		mode:       tui.ModeFreePlay,
 		start:      startHome,
 		noPixel:    *noPixel,
+		theme:      themeID,
 		stdin:      stdin,
 		stdout:     stdout,
 		stderr:     stderr,
@@ -119,11 +127,17 @@ func runSprint(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	flags.SetOutput(stderr)
 	dbFlag := flags.String("db", "", "SQLite database path")
 	noPixel := flags.Bool("no-pixel", false, "use the text board instead of pixel sprites")
+	themeFlag := flags.String("theme", "", "TUI colour theme")
 	if err := flags.Parse(args); err != nil {
 		return 2
 	}
 	if flags.NArg() != 0 {
-		fmt.Fprintln(stderr, "usage: scribe sprint [--db PATH] [--no-pixel]")
+		fmt.Fprintln(stderr, "usage: scribe sprint [--db PATH] [--no-pixel] [--theme NAME]")
+		return 2
+	}
+	themeID, ok := parseTheme(*themeFlag)
+	if !ok {
+		fmt.Fprintf(stderr, "invalid theme %q: choose %s\n", *themeFlag, themeCatalog())
 		return 2
 	}
 	if !tui.Available(stdin, stdout) {
@@ -138,6 +152,7 @@ func runSprint(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		mode:       tui.ModeFreePlay,
 		start:      startSprint,
 		noPixel:    *noPixel,
+		theme:      themeID,
 		stdin:      stdin,
 		stdout:     stdout,
 		stderr:     stderr,
@@ -149,11 +164,17 @@ func runDaily(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	flags.SetOutput(stderr)
 	dbFlag := flags.String("db", "", "SQLite database path")
 	noPixel := flags.Bool("no-pixel", false, "use the text board instead of pixel sprites")
+	themeFlag := flags.String("theme", "", "TUI colour theme")
 	if err := flags.Parse(args); err != nil {
 		return 2
 	}
 	if flags.NArg() != 0 {
-		fmt.Fprintln(stderr, "usage: scribe daily [--db PATH] [--no-pixel]")
+		fmt.Fprintln(stderr, "usage: scribe daily [--db PATH] [--no-pixel] [--theme NAME]")
+		return 2
+	}
+	themeID, ok := parseTheme(*themeFlag)
+	if !ok {
+		fmt.Fprintf(stderr, "invalid theme %q: choose %s\n", *themeFlag, themeCatalog())
 		return 2
 	}
 	if !tui.Available(stdin, stdout) {
@@ -168,10 +189,34 @@ func runDaily(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		mode:       tui.ModeFreePlay,
 		start:      startDaily,
 		noPixel:    *noPixel,
+		theme:      themeID,
 		stdin:      stdin,
 		stdout:     stdout,
 		stderr:     stderr,
 	})
+}
+
+func parseTheme(value string) (string, bool) {
+	if strings.TrimSpace(value) == "" {
+		return "", true
+	}
+	selected, ok := themes.Lookup(value)
+	if !ok {
+		return "", false
+	}
+	return selected.ID, true
+}
+
+func themeCatalog() string {
+	parts := make([]string, 0, len(themes.All()))
+	for _, item := range themes.All() {
+		name := item.ID
+		if item.ID == themes.Default().ID {
+			name += " (default)"
+		}
+		parts = append(parts, name)
+	}
+	return strings.Join(parts, ", ")
 }
 
 func parseMode(value string) (tui.GameMode, bool) {
@@ -197,7 +242,8 @@ func printUsage(w io.Writer) {
 	fmt.Fprintln(w, "                         check one move")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Menu flags: --level 1-12, --color white|black, --engine PATH, --db PATH,")
-	fmt.Fprintln(w, "            --no-pixel")
+	fmt.Fprintln(w, "            --no-pixel, --theme NAME")
+	fmt.Fprintln(w, "Themes: "+themeCatalog())
 	fmt.Fprintln(w, "scribe play also takes --mode free|score-sheet, --pgn PATH, and --line.")
 }
 

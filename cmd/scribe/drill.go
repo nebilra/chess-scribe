@@ -37,11 +37,12 @@ func runDrill(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	seedFlag := flags.Int64("seed", 0, "random seed (0 = time)")
 	lineFlag := flags.Bool("line", false, "force the line-based loop")
 	noPixel := flags.Bool("no-pixel", false, "use the text board instead of pixel sprites")
+	themeFlag := flags.String("theme", "", "TUI colour theme")
 	if err := flags.Parse(args); err != nil {
 		return 2
 	}
 	if flags.NArg() != 0 {
-		fmt.Fprintln(stderr, `usage: scribe drill [--db PATH] [--type KIND] [--count N] [--seed N] [--line] [--no-pixel]`)
+		fmt.Fprintln(stderr, `usage: scribe drill [--db PATH] [--type KIND] [--count N] [--seed N] [--line] [--no-pixel] [--theme NAME]`)
 		return 2
 	}
 	kind, ok := drill.ParseKind(*typeFlag)
@@ -51,6 +52,11 @@ func runDrill(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	if *countFlag <= 0 {
 		fmt.Fprintln(stderr, "count must be positive")
+		return 2
+	}
+	themeID, ok := parseTheme(*themeFlag)
+	if !ok {
+		fmt.Fprintf(stderr, "invalid theme %q: choose %s\n", *themeFlag, themeCatalog())
 		return 2
 	}
 
@@ -69,6 +75,10 @@ func runDrill(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return 1
 	}
 	defer func() { _ = st.Close() }()
+	if err := applyTheme(st, themeID); err != nil {
+		fmt.Fprintf(stderr, "theme: %v\n", err)
+		return 1
+	}
 
 	var errorCases []drill.ErrorCase
 	if kind == drill.ErrorReplay {

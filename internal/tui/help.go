@@ -66,10 +66,10 @@ func helpCanvas(width, height int, backdrop *canvas) *canvas {
 	x := (width - w) / 2
 	y := (height - h) / 2
 
-	c.fill(x+1, y+1, w, h, activeTheme.background)
-	c.fill(x, y, w, h, activeTheme.surface)
-	c.background(activeTheme.surface)
-	defer c.background(activeTheme.background)
+	c.fill(x+1, y+1, w, h, activeTheme.Background)
+	c.fill(x, y, w, h, activeTheme.Surface)
+	c.background(activeTheme.Surface)
+	defer c.background(activeTheme.Background)
 	c.box(x, y, w, h, styleLineStrong)
 
 	c.text(x+2, y, " HELP ", styleHeader)
@@ -140,7 +140,7 @@ func helpCanvas(width, height int, backdrop *canvas) *canvas {
 // dimCanvas blends every cell toward the app background so the modal reads as
 // the active surface while the screen behind it stays recognizable.
 func dimCanvas(c *canvas, percent int) {
-	bg := activeTheme.background
+	bg := activeTheme.Background
 	for i := range c.cells {
 		cell := &c.cells[i]
 		cell.fg = mixRGB(cell.fg, bg, percent)

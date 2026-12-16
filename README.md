@@ -97,9 +97,18 @@ uses it.
 scribe
 ```
 
-opens the menu: Free Play, Score Sheet, Sprint, Daily, Drill, and Progress. The game
+opens the menu: Free Play, Score Sheet, Sprint, Daily, Drill, Progress, and Theme. The game
 setup screen chooses the Stockfish level (1–12) and your colour. The modes are
-also available as subcommands:
+also available as subcommands.
+
+### Themes
+
+The default **Slate** scheme uses quiet blue-grey surfaces and a steel-blue
+accent. The menu's **Theme** entry (or `t` on the menu) opens a live preview
+picker with Tokyo Night, Gruvbox, Catppuccin Mocha, Nord, Dracula, and One Dark.
+Your choice is saved in the local database and applies to every screen. Any TUI
+command also accepts `--theme NAME`, for example `scribe --theme gruvbox`; run
+`scribe help` for the current list of IDs.
 
 ### Play a game
 
@@ -206,7 +215,7 @@ sheet or scripting a batch of moves.
 
 ### TUI keys
 
-Menu: `↑`/`↓` or `j`/`k` select, `Enter` open, `?` help, `q` quit. Setup and
+Menu: `↑`/`↓` or `j`/`k` select, `Enter` open, `t` themes, `?` help, `q` quit. Setup and
 pause screens accept `j`/`k` as well as the arrow keys. On setup screens,
 `←`/`→` or `h`/`l` adjust the selected value; the level stops at 1 and 12. Help
 opens as a centered overlay over the current screen.
@@ -281,6 +290,7 @@ The main packages:
 | Path | Responsibility |
 | --- | --- |
 | `cmd/scribe/` | CLI commands and flag handling |
+| `internal/tui/themes/` | TUI colour schemes, one module per palette |
 | `internal/san/` | SAN resolver, error classes, and grading |
 | `internal/game/` | Game state, move application, and PGN export |
 | `internal/tui/` | Full-screen UI, layout, and board renderers |

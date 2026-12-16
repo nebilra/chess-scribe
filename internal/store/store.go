@@ -74,6 +74,11 @@ const (
 	schemaSprintIndex = `CREATE INDEX IF NOT EXISTS sprint_run_score ON sprint_run(score DESC, exact DESC, started_at)`
 
 	schemaDailyIndex = `CREATE UNIQUE INDEX IF NOT EXISTS sprint_run_daily ON sprint_run(daily_date) WHERE daily_date IS NOT NULL`
+
+	schemaSetting = `CREATE TABLE IF NOT EXISTS setting (
+		key   TEXT PRIMARY KEY,
+		value TEXT NOT NULL
+	)`
 )
 
 type Store struct {
@@ -179,7 +184,7 @@ func Open(path string) (*Store, error) {
 func migrate(db *sql.DB) error {
 	for _, stmt := range []string{
 		schemaSession, schemaSubmission, schemaIndex, schemaTakeback, schemaTakebackIndex,
-		schemaSprintRun, schemaSprintIndex,
+		schemaSprintRun, schemaSprintIndex, schemaSetting,
 	} {
 		if _, err := db.Exec(stmt); err != nil {
 			return fmt.Errorf("store: migrate: %w", err)
@@ -235,6 +240,35 @@ func (s *Store) Path() string {
 
 func (s *Store) Close() error {
 	return s.db.Close()
+}
+
+// Setting returns a stored preference value, or an empty string when the key
+// has never been set.
+func (s *Store) Setting(key string) (string, error) {
+	var value string
+	err := s.db.QueryRow(`SELECT value FROM setting WHERE key = ?`, key).Scan(&value)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("store: read setting %s: %w", key, err)
+	}
+	return value, nil
+}
+
+// SetSetting stores or replaces one preference value.
+func (s *Store) SetSetting(key, value string) error {
+	if key == "" {
+		return errors.New("store: empty setting key")
+	}
+	if _, err := s.db.Exec(
+		`INSERT INTO setting (key, value) VALUES (?, ?)
+		 ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+		key, value,
+	); err != nil {
+		return fmt.Errorf("store: write setting %s: %w", key, err)
+	}
+	return nil
 }
 
 func (s *Store) StartSession(session Session) (int64, error) {

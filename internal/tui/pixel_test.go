@@ -100,7 +100,7 @@ func TestAllTwelvePiecesRenderPixels(t *testing.T) {
 		for _, color := range []chess.Color{chess.White, chess.Black} {
 			for _, pieceType := range chess.PieceTypes() {
 				c := newCanvas(tier.w, (tier.h+1)/2)
-				bg := rgb{0x11, 0x22, 0x33}
+				bg := rgb{R: 0x11, G: 0x22, B: 0x33}
 				drawPixelPiece(c, 0, 0, chess.NewPiece(pieceType, color), tier, bg)
 				visible := 0
 				for _, cell := range c.cells {
@@ -118,7 +118,7 @@ func TestAllTwelvePiecesRenderPixels(t *testing.T) {
 
 func TestPieceSpritesLeaveTransparentPixels(t *testing.T) {
 	tier := activePieceTheme.tiers[len(activePieceTheme.tiers)-1]
-	bg := rgb{0x11, 0x22, 0x33}
+	bg := rgb{R: 0x11, G: 0x22, B: 0x33}
 	c := newCanvas(tier.w, (tier.h+1)/2)
 	drawPixelPiece(c, 0, 0, chess.NewPiece(chess.Pawn, chess.White), tier, bg)
 	if c.cells[0].fg != bg || c.cells[0].bg != bg {
@@ -130,7 +130,7 @@ func TestWhiteAndBlackPiecesTintDifferently(t *testing.T) {
 	tier := activePieceTheme.tiers[len(activePieceTheme.tiers)-1]
 	white := newCanvas(tier.w, (tier.h+1)/2)
 	black := newCanvas(tier.w, (tier.h+1)/2)
-	bg := rgb{0x11, 0x22, 0x33}
+	bg := rgb{R: 0x11, G: 0x22, B: 0x33}
 	drawPixelPiece(white, 0, 0, chess.NewPiece(chess.King, chess.White), tier, bg)
 	drawPixelPiece(black, 0, 0, chess.NewPiece(chess.King, chess.Black), tier, bg)
 	for i := range white.cells {
@@ -227,7 +227,7 @@ func TestBlockArtSetsAreComplete(t *testing.T) {
 }
 
 func TestBlockArtRendersGlyphs(t *testing.T) {
-	bg := rgb{0x11, 0x22, 0x33}
+	bg := rgb{R: 0x11, G: 0x22, B: 0x33}
 	c := newCanvas(8, 3)
 	drawBlockPiece(c, 0, 0, 8, 3, chess.NewPiece(chess.King, chess.White), compactBlockArt, bg)
 	if c.cells[0].r != ' ' || c.cells[0].bg != bg {

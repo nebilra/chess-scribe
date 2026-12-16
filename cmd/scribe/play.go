@@ -32,11 +32,12 @@ func runPlay(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	pgnFlag := flags.String("pgn", "", "write the game as PGN to this path")
 	lineMode := flags.Bool("line", false, "force the line-based loop")
 	noPixel := flags.Bool("no-pixel", false, "use the text board instead of pixel sprites")
+	themeFlag := flags.String("theme", "", "TUI colour theme")
 	if err := flags.Parse(args); err != nil {
 		return 2
 	}
 	if flags.NArg() != 0 {
-		fmt.Fprintln(stderr, `usage: scribe play [--engine PATH] [--level 1-12] [--color white|black] [--mode free|score-sheet] [--fen FEN] [--db PATH] [--pgn PATH] [--line] [--no-pixel]`)
+		fmt.Fprintln(stderr, `usage: scribe play [--engine PATH] [--level 1-12] [--color white|black] [--mode free|score-sheet] [--fen FEN] [--db PATH] [--pgn PATH] [--line] [--no-pixel] [--theme NAME]`)
 		return 2
 	}
 	if _, ok := engine.ProfileForLevel(*levelFlag); !ok {
@@ -53,6 +54,11 @@ func runPlay(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "invalid mode %q: use free or score-sheet\n", *modeFlag)
 		return 2
 	}
+	themeID, ok := parseTheme(*themeFlag)
+	if !ok {
+		fmt.Fprintf(stderr, "invalid theme %q: choose %s\n", *themeFlag, themeCatalog())
+		return 2
+	}
 
 	if (*lineMode || !tui.Available(stdin, stdout)) && mode == tui.ModeScoreSheet {
 		fmt.Fprintln(stderr, "score-sheet mode needs the full-screen UI")
@@ -67,6 +73,7 @@ func runPlay(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			mode:       mode,
 			start:      startPlay,
 			noPixel:    *noPixel,
+			theme:      themeID,
 			fen:        *fenFlag,
 			pgnPath:    *pgnFlag,
 			stdin:      stdin,

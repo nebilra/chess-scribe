@@ -147,9 +147,9 @@ func renderDrillSetup(width, height int, kindIndex, countIndex, row int, opts Dr
 	x := (width - cardW) / 2
 	y := 3
 	cardH := 9
-	c.fill(x, y, cardW, cardH, activeTheme.surface)
+	c.fill(x, y, cardW, cardH, activeTheme.Surface)
 	c.box(x, y, cardW, cardH, styleLine)
-	c.background(activeTheme.surface)
+	c.background(activeTheme.Surface)
 	c.text(x+2, y, " DRILL SET ", styleHeader)
 
 	selected := drillKinds[kindIndex]
@@ -159,7 +159,7 @@ func renderDrillSetup(width, height int, kindIndex, countIndex, row int, opts Dr
 	if !opts.ErrorReplayAvailable {
 		c.textN(x+3, y+7, cardW-6, "Error replay needs at least one logged mistake.", styleFaint)
 	}
-	c.background(activeTheme.background)
+	c.background(activeTheme.Background)
 
 	if message != "" {
 		for i, line := range wrapText(message, width-6) {

@@ -17,11 +17,17 @@ func runProgress(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	flags.SetOutput(stderr)
 	dbFlag := flags.String("db", "", "SQLite database path")
 	lineFlag := flags.Bool("line", false, "force the text report")
+	themeFlag := flags.String("theme", "", "TUI colour theme")
 	if err := flags.Parse(args); err != nil {
 		return 2
 	}
 	if flags.NArg() != 0 {
-		fmt.Fprintln(stderr, "usage: scribe progress [--db PATH] [--line]")
+		fmt.Fprintln(stderr, "usage: scribe progress [--db PATH] [--line] [--theme NAME]")
+		return 2
+	}
+	themeID, ok := parseTheme(*themeFlag)
+	if !ok {
+		fmt.Fprintf(stderr, "invalid theme %q: choose %s\n", *themeFlag, themeCatalog())
 		return 2
 	}
 
@@ -40,6 +46,10 @@ func runProgress(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return 1
 	}
 	defer func() { _ = st.Close() }()
+	if err := applyTheme(st, themeID); err != nil {
+		fmt.Fprintf(stderr, "theme: %v\n", err)
+		return 1
+	}
 
 	stats, err := st.Progress(time.Now())
 	if err != nil {

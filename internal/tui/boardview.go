@@ -173,13 +173,13 @@ func drawPlayerStrip(c *canvas, f boardFrame, y int, color chess.Color, v viewSt
 		return
 	}
 	active := !v.over && v.game != nil && !v.game.IsOver() && v.game.Turn() == color
-	bg := activeTheme.background
+	bg := activeTheme.Background
 	if active {
-		bg = activeTheme.surfaceAlt
+		bg = activeTheme.SurfaceAlt
 		c.fill(f.groupX, y, f.groupW, 1, bg)
 	}
 	c.background(bg)
-	defer c.background(activeTheme.background)
+	defer c.background(activeTheme.Background)
 
 	x := f.groupX + 1
 	dot, s := "○", styleFaint
@@ -289,9 +289,9 @@ func drawTextSquares(c *canvas, f boardFrame, v viewState, state boardState) {
 
 func pieceTextColors(color chess.Color) (rgb, rgb) {
 	if color == chess.Black {
-		return activeTheme.blackFill, activeTheme.pieceShadowDark
+		return activeTheme.BlackFill, activeTheme.PieceShadowDark
 	}
-	return activeTheme.whiteFill, activeTheme.pieceShadowLight
+	return activeTheme.WhiteFill, activeTheme.PieceShadowLight
 }
 
 func drawCoordinates(c *canvas, f boardFrame, v viewState, state boardState) {
@@ -339,17 +339,17 @@ func squareFile(square chess.Square) int {
 // tint. Check outranks the last move so a checked king never disappears under
 // a highlight; hints sit between the two.
 func boardSquareColor(file, rank int, last, hint, checked bool) rgb {
-	base := activeTheme.boardLight
+	base := activeTheme.BoardLight
 	if (file+rank)%2 == 0 {
-		base = activeTheme.boardDark
+		base = activeTheme.BoardDark
 	}
 	switch {
 	case checked:
-		return mixRGB(base, activeTheme.checkTint, 62)
+		return mixRGB(base, activeTheme.CheckTint, 62)
 	case hint:
-		return mixRGB(base, activeTheme.selectTint, 48)
+		return mixRGB(base, activeTheme.SelectTint, 48)
 	case last:
-		return mixRGB(base, activeTheme.lastMove, 38)
+		return mixRGB(base, activeTheme.LastMove, 38)
 	}
 	return base
 }

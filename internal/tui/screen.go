@@ -41,11 +41,11 @@ func newCanvas(w, h int) *canvas {
 	if h < 0 {
 		h = 0
 	}
-	c := &canvas{w: w, h: h, bg: activeTheme.background, cells: make([]cell, w*h)}
+	c := &canvas{w: w, h: h, bg: activeTheme.Background, cells: make([]cell, w*h)}
 	for i := range c.cells {
 		c.cells[i] = cell{r: ' ', paint: paint{
-			fg:    activeTheme.text,
-			bg:    activeTheme.background,
+			fg:    activeTheme.Text,
+			bg:    activeTheme.Background,
 			hasFG: true, hasBG: true,
 		}}
 	}
@@ -65,7 +65,7 @@ func (c *canvas) set(x, y int, r rune, s style) {
 	p := stylePaint(s)
 	if activeProfile == colorNone {
 		p.fg, p.bg = rgb{}, rgb{}
-	} else if p.bg == activeTheme.background {
+	} else if p.bg == activeTheme.Background {
 		p.bg = c.bg
 	}
 	c.cells[y*c.w+x] = cell{r: r, paint: p}
@@ -432,9 +432,9 @@ func engineState(v viewState) string {
 }
 
 func drawHeader(c *canvas, l layout, section, context, right string, rightStyle style) {
-	c.fill(0, 0, c.w, l.headerH, activeTheme.surface)
-	c.background(activeTheme.surface)
-	defer c.background(activeTheme.background)
+	c.fill(0, 0, c.w, l.headerH, activeTheme.Surface)
+	c.background(activeTheme.Surface)
+	defer c.background(activeTheme.Background)
 
 	c.text(1, 0, section, styleHeader)
 	x := 1 + len([]rune(section)) + 2
@@ -450,9 +450,9 @@ func drawHeader(c *canvas, l layout, section, context, right string, rightStyle 
 }
 
 func drawFooter(c *canvas, l layout, stats, keys, secondary string) {
-	c.fill(0, l.footerY, c.w, l.footerH, activeTheme.surface)
-	c.background(activeTheme.surface)
-	defer c.background(activeTheme.background)
+	c.fill(0, l.footerY, c.w, l.footerH, activeTheme.Surface)
+	c.background(activeTheme.Surface)
+	defer c.background(activeTheme.Background)
 
 	y := l.footerY
 	statsW := len([]rune(stats))
@@ -499,14 +499,14 @@ func drawSidebar(c *canvas, l layout, v viewState) {
 	if r.w < 4 || r.h < 6 {
 		return
 	}
-	c.fill(r.x, r.y, r.w, r.h, activeTheme.surface)
+	c.fill(r.x, r.y, r.w, r.h, activeTheme.Surface)
 	for y := r.y; y < r.bottom(); y++ {
 		if l.sidebarX > 0 {
 			c.set(l.sidebarX-1, y, '│', styleLine)
 		}
 	}
-	c.background(activeTheme.surface)
-	defer c.background(activeTheme.background)
+	c.background(activeTheme.Surface)
+	defer c.background(activeTheme.Background)
 
 	drawHistory(c, l, v)
 	drawInput(c, l, v)
@@ -719,11 +719,11 @@ func drawPause(c *canvas, v viewState) {
 	x := (c.w - width) / 2
 	y := (c.h - height) / 2
 
-	c.fill(x+1, y+1, width, height, activeTheme.background)
-	c.fill(x, y, width, height, activeTheme.surface)
+	c.fill(x+1, y+1, width, height, activeTheme.Background)
+	c.fill(x, y, width, height, activeTheme.Surface)
 	c.box(x, y, width, height, styleLineStrong)
-	c.background(activeTheme.surface)
-	defer c.background(activeTheme.background)
+	c.background(activeTheme.Surface)
+	defer c.background(activeTheme.Background)
 
 	c.text(x+2, y, " "+p.Title+" ", styleHeader)
 

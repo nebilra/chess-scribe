@@ -10,6 +10,7 @@ import (
 	"github.com/corentings/chess/v2"
 
 	"github.com/patrix/chess-scribe/assets"
+	"github.com/patrix/chess-scribe/internal/tui/themes"
 )
 
 const (
@@ -120,19 +121,21 @@ var pieceAssetNames = map[chess.PieceType]string{
 	chess.Pawn:   "pawn.png",
 }
 
-var defaultPiecePalettes = map[chess.Color]piecePalette{
-	chess.White: {
-		outline: activeTheme.whiteOutline,
-		shade:   activeTheme.whiteShade,
-		fill:    activeTheme.whiteFill,
-	},
-	// Black gets a light rim for contrast on the dark squares; its ink
-	// interior contrasts on the light squares.
-	chess.Black: {
-		outline: activeTheme.blackOutline,
-		shade:   activeTheme.blackShade,
-		fill:    activeTheme.blackFill,
-	},
+func piecePalettesFor(t theme) map[chess.Color]piecePalette {
+	return map[chess.Color]piecePalette{
+		chess.White: {
+			outline: t.WhiteOutline,
+			shade:   t.WhiteShade,
+			fill:    t.WhiteFill,
+		},
+		// Black gets a light rim for contrast on the dark squares; its ink
+		// interior contrasts on the light squares.
+		chess.Black: {
+			outline: t.BlackOutline,
+			shade:   t.BlackShade,
+			fill:    t.BlackFill,
+		},
+	}
 }
 
 // activePieceTheme is the theme used by the pixel board. Replacing it is the
@@ -141,7 +144,7 @@ var activePieceTheme = mustLoadPieceTheme()
 
 func mustLoadPieceTheme() pieceTheme {
 	theme := pieceTheme{
-		palettes: defaultPiecePalettes,
+		palettes: piecePalettesFor(themes.Default()),
 	}
 
 	masters := make(map[chess.PieceType]image.Image, len(pieceAssetNames))

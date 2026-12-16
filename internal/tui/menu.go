@@ -22,6 +22,7 @@ const (
 	ChoiceDaily
 	ChoiceDrill
 	ChoiceProgress
+	ChoiceTheme
 	ChoiceQuit
 )
 
@@ -48,6 +49,8 @@ func menuItems() []menuItem {
 		{label: "Daily", desc: "one sheet a day. keep the streak.", choice: ChoiceDaily},
 		{label: "Drill", desc: "targeted practice.", choice: ChoiceDrill},
 		{label: "Progress", desc: "your last 30 days.", choice: ChoiceProgress},
+		{label: "APPEARANCE", heading: true},
+		{label: "Theme", desc: "change the colour scheme.", choice: ChoiceTheme},
 	}
 }
 
@@ -118,6 +121,8 @@ func Home(session *Session, opts HomeOptions) (HomeChoice, error) {
 					render()
 				case 'q', 'Q':
 					return ChoiceQuit, nil
+				case 't', 'T':
+					return ChoiceTheme, nil
 				case '?':
 					if err := openHelp(session, func(w, h int) *canvas {
 						return renderHomeCanvas(w, h, opts, items, indexes[selected])
@@ -196,12 +201,12 @@ func renderHomeCanvas(width, height int, opts HomeOptions, items []menuItem, sel
 		}
 		labelW := 14
 		if i == selected {
-			c.fill(gridX, cursor, leftW, 1, activeTheme.surfaceAlt)
-			c.background(activeTheme.surfaceAlt)
+			c.fill(gridX, cursor, leftW, 1, activeTheme.SurfaceAlt)
+			c.background(activeTheme.SurfaceAlt)
 			c.set(gridX, cursor, '▌', styleAccent)
 			c.textN(gridX+2, cursor, leftW-3, item.label, styleSelectedAccent)
 			c.textN(gridX+labelW, cursor, leftW-labelW-2, item.desc, styleSelectedDim)
-			c.background(activeTheme.background)
+			c.background(activeTheme.Background)
 			cursor++
 			continue
 		}
@@ -239,7 +244,7 @@ func renderHomeCanvas(width, height int, opts HomeOptions, items []menuItem, sel
 		c.text(2, infoY+1, dot, engineStyle)
 		c.textN(4, infoY+1, width-6, engine, engineStyle)
 	}
-	c.textRight(width-2, height-1, "↑↓/jk select · Enter open · ? help · q quit", styleFaint)
+	c.textRight(width-2, height-1, "↑↓/jk select · Enter open · t theme · ? help · q quit", styleFaint)
 	return c
 }
 
@@ -247,10 +252,10 @@ func drawHomeCard(c *canvas, x, y, w, h int) {
 	if w < 24 || h < 12 {
 		return
 	}
-	c.fill(x, y, w, h, activeTheme.surface)
+	c.fill(x, y, w, h, activeTheme.Surface)
 	c.box(x, y, w, h, styleLineStrong)
-	c.background(activeTheme.surface)
-	defer c.background(activeTheme.background)
+	c.background(activeTheme.Surface)
+	defer c.background(activeTheme.Background)
 
 	innerX := x + 2
 	innerW := w - 4
@@ -452,9 +457,9 @@ func renderSetupView(width, height int, settings GameSettings, opts SetupOptions
 	x := (width - cardW) / 2
 	y := 3
 	cardH := 10
-	c.fill(x, y, cardW, cardH, activeTheme.surface)
+	c.fill(x, y, cardW, cardH, activeTheme.Surface)
 	c.box(x, y, cardW, cardH, styleLine)
-	c.background(activeTheme.surface)
+	c.background(activeTheme.Surface)
 	c.text(x+2, y, " GAME ", styleHeader)
 
 	rule := "a game against Stockfish. mistakes are coaching."
@@ -481,7 +486,7 @@ func renderSetupView(width, height int, settings GameSettings, opts SetupOptions
 		c.textN(x+3, noteY, cardW-6, "Any move is accepted. Notes and warnings never end the game.", styleDim)
 		c.textN(x+3, noteY+1, cardW-6, "Hints and takebacks are available from the pause menu.", styleDim)
 	}
-	c.background(activeTheme.background)
+	c.background(activeTheme.Background)
 
 	infoY := y + cardH + 1
 	if !opts.EngineReady {
@@ -504,8 +509,8 @@ func renderSetupView(width, height int, settings GameSettings, opts SetupOptions
 
 func drawSettingRow(c *canvas, x, y, w int, label, value, note string, selected bool) {
 	if selected {
-		c.fill(x, y, w, 1, activeTheme.surfaceAlt)
-		c.background(activeTheme.surfaceAlt)
+		c.fill(x, y, w, 1, activeTheme.SurfaceAlt)
+		c.background(activeTheme.SurfaceAlt)
 		c.set(x, y, '▌', styleAccent)
 		c.textN(x+2, y, 12, label, styleSelectedDim)
 		c.textN(x+15, y, w-15, value, styleSelectedAccent)
@@ -513,7 +518,7 @@ func drawSettingRow(c *canvas, x, y, w int, label, value, note string, selected 
 		if x+16+valueW < x+w {
 			c.textN(x+16+valueW, y, w-17-valueW, note, styleSelectedDim)
 		}
-		c.background(activeTheme.surface)
+		c.background(activeTheme.Surface)
 		return
 	}
 	c.set(x, y, '·', styleFaint)

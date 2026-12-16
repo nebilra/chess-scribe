@@ -23,9 +23,9 @@ func renderProgressView(v progressViewState) string {
 
 	l := computeLayout(v.width, v.height)
 	drawHeader(c, l, "PROGRESS", "the last 30 days, against the 30 before", "read only", styleFaint)
-	c.fill(0, l.contentY, v.width, l.contentH, activeTheme.surface)
-	c.background(activeTheme.surface)
-	defer c.background(activeTheme.background)
+	c.fill(0, l.contentY, v.width, l.contentH, activeTheme.Surface)
+	c.background(activeTheme.Surface)
+	defer c.background(activeTheme.Background)
 
 	top := l.contentY
 	x := 2

@@ -159,9 +159,9 @@ func drawResultPanel(c *canvas, l layout, opts GameOverOptions, headline, result
 	if r.w < 8 || r.h < 8 {
 		return
 	}
-	c.fill(r.x, r.y, r.w, r.h, activeTheme.surface)
-	c.background(activeTheme.surface)
-	defer c.background(activeTheme.background)
+	c.fill(r.x, r.y, r.w, r.h, activeTheme.Surface)
+	c.background(activeTheme.Surface)
+	defer c.background(activeTheme.Background)
 
 	x := r.x + 1
 	w := r.w - 2

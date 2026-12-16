@@ -99,14 +99,14 @@ func drawDrillPanel(c *canvas, l layout, v drillViewState) {
 	if r.w < 8 || r.h < 12 {
 		return
 	}
-	c.fill(r.x, r.y, r.w, r.h, activeTheme.surface)
+	c.fill(r.x, r.y, r.w, r.h, activeTheme.Surface)
 	for y := r.y; y < r.bottom(); y++ {
 		if l.sidebarX > 0 {
 			c.set(l.sidebarX-1, y, '│', styleLine)
 		}
 	}
-	c.background(activeTheme.surface)
-	defer c.background(activeTheme.background)
+	c.background(activeTheme.Surface)
+	defer c.background(activeTheme.Background)
 
 	x := r.x + 1
 	w := r.w - 2

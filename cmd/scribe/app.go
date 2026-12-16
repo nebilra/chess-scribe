@@ -15,7 +15,10 @@ import (
 	"github.com/patrix/chess-scribe/internal/progress"
 	"github.com/patrix/chess-scribe/internal/store"
 	"github.com/patrix/chess-scribe/internal/tui"
+	"github.com/patrix/chess-scribe/internal/tui/themes"
 )
+
+const themeSettingKey = "theme"
 
 type appStart int
 
@@ -34,6 +37,7 @@ type appOptions struct {
 	mode       tui.GameMode
 	start      appStart
 	noPixel    bool
+	theme      string
 	fen        string
 	pgnPath    string
 	stdin      io.Reader
@@ -50,7 +54,29 @@ const (
 	stateDaily
 	stateDrill
 	stateProgress
+	stateTheme
 )
+
+// applyTheme selects an explicit override, the persisted preference, or the
+// default scheme, in that order. A stale saved theme falls back to default.
+func applyTheme(st *store.Store, override string) error {
+	name := override
+	if name == "" {
+		stored, err := st.Setting(themeSettingKey)
+		if err != nil {
+			return err
+		}
+		name = stored
+	}
+	if name != "" && tui.SetTheme(name) {
+		return nil
+	}
+	if override != "" {
+		return fmt.Errorf("unknown theme %q", override)
+	}
+	tui.SetTheme(themes.Default().ID)
+	return nil
+}
 
 // runApp owns one terminal session and one database for the whole visit.
 func runApp(opts appOptions) int {
@@ -74,6 +100,11 @@ func runApp(opts appOptions) int {
 	}
 	defer func() { _ = st.Close() }()
 	defer func() { _ = session.Close() }()
+
+	if err := applyTheme(st, opts.theme); err != nil {
+		fmt.Fprintf(opts.stderr, "theme: %v\n", err)
+		return 1
+	}
 
 	engineReady := engineAvailable(opts.enginePath)
 	settings := tui.GameSettings{
@@ -116,6 +147,8 @@ func runApp(opts appOptions) int {
 				state = stateDrill
 			case tui.ChoiceProgress:
 				state = stateProgress
+			case tui.ChoiceTheme:
+				state = stateTheme
 			case tui.ChoiceQuit:
 				return 0
 			}
@@ -200,6 +233,23 @@ func runApp(opts appOptions) int {
 			} else if err := tui.ProgressScreen(session, progress.Build(stats)); err != nil {
 				fmt.Fprintf(opts.stderr, "tui: %v\n", err)
 				return 1
+			}
+			state = stateHome
+
+		case stateTheme:
+			previous := tui.CurrentTheme()
+			chosen, err := tui.ThemePicker(session, previous)
+			if err != nil {
+				if errors.Is(err, tui.ErrQuit) {
+					return 0
+				}
+				fmt.Fprintf(opts.stderr, "tui: %v\n", err)
+				return 1
+			}
+			if chosen != previous {
+				if err := st.SetSetting(themeSettingKey, chosen); err != nil {
+					_ = tui.Notice(session, "THEME NOT SAVED", err.Error())
+				}
 			}
 			state = stateHome
 		}
