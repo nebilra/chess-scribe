@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"database/sql"
+	"github.com/patrix/chess-scribe/internal/config"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -536,9 +537,9 @@ func TestParseColor(t *testing.T) {
 		{"purple", chess.NoColor, false},
 	}
 	for _, tc := range tests {
-		got, ok := parseColor(tc.input)
-		if got != tc.want || ok != tc.ok {
-			t.Errorf("parseColor(%q) = %v, %v; want %v, %v", tc.input, got, ok, tc.want, tc.ok)
+		got, err := config.ParseColor(tc.input)
+		if got != tc.want || (err == nil) != tc.ok {
+			t.Errorf("ParseColor(%q) = %v, %v; want %v, %v", tc.input, got, err, tc.want, tc.ok)
 		}
 	}
 }

@@ -5,21 +5,18 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"strings"
 	"time"
 
 	"github.com/corentings/chess/v2"
 
+	"github.com/patrix/chess-scribe/internal/config"
 	"github.com/patrix/chess-scribe/internal/engine"
 	"github.com/patrix/chess-scribe/internal/progress"
 	"github.com/patrix/chess-scribe/internal/session"
 	"github.com/patrix/chess-scribe/internal/store"
-	"github.com/patrix/chess-scribe/internal/themes"
 	"github.com/patrix/chess-scribe/internal/ui/tui"
 )
-
-const themeSettingKey = "theme"
 
 type appStart int
 
@@ -61,21 +58,11 @@ const (
 // applyTheme selects an explicit override, the persisted preference, or the
 // default scheme, in that order. A stale saved theme falls back to default.
 func applyTheme(st *store.Store, override string) error {
-	name := override
-	if name == "" {
-		stored, err := st.Setting(themeSettingKey)
-		if err != nil {
-			return err
-		}
-		name = stored
+	id, err := config.ResolveTheme(st, override)
+	if err != nil {
+		return err
 	}
-	if name != "" && tui.SetTheme(name) {
-		return nil
-	}
-	if override != "" {
-		return fmt.Errorf("unknown theme %q", override)
-	}
-	tui.SetTheme(themes.Default().ID)
+	tui.SetTheme(id)
 	return nil
 }
 
@@ -93,7 +80,7 @@ func runApp(opts appOptions) int {
 	}
 
 	tui.Loading(session, "OPENING YOUR LIBRARY", "local database · no account needed")
-	st, err := openAppStore(opts.dbPath)
+	st, err := config.OpenStore(opts.dbPath)
 	if err != nil {
 		_ = session.Close()
 		fmt.Fprintf(opts.stderr, "database: %v\n", err)
@@ -107,7 +94,7 @@ func runApp(opts appOptions) int {
 		return 1
 	}
 
-	engineReady := engineAvailable(opts.enginePath)
+	engineReady := config.EngineAvailable(opts.enginePath)
 	settings := tui.GameSettings{
 		Mode:        opts.mode,
 		Level:       opts.level,
@@ -248,24 +235,13 @@ func runApp(opts appOptions) int {
 				return 1
 			}
 			if chosen != previous {
-				if err := st.SetSetting(themeSettingKey, chosen); err != nil {
+				if err := st.SetSetting(config.ThemeSettingKey, chosen); err != nil {
 					_ = tui.Notice(session, "THEME NOT SAVED", err.Error())
 				}
 			}
 			state = stateHome
 		}
 	}
-}
-
-func openAppStore(path string) (*store.Store, error) {
-	if path == "" {
-		var err error
-		path, err = store.DefaultPath()
-		if err != nil {
-			return nil, err
-		}
-	}
-	return store.Open(path)
 }
 
 func homeOptions(st *store.Store, engineReady bool, enginePath string, level int) tui.HomeOptions {
@@ -315,16 +291,4 @@ func homeOptions(st *store.Store, engineReady bool, enginePath string, level int
 		engineLine = "Stockfish missing at " + enginePath + " — Free Play needs it."
 	}
 	return tui.HomeOptions{Stats: stats, Engine: engineLine, NewPlayer: newPlayer}
-}
-
-func engineAvailable(path string) bool {
-	if path == "" {
-		path = engine.DefaultPath
-	}
-	if strings.ContainsAny(path, `/\`) {
-		info, err := os.Stat(path)
-		return err == nil && !info.IsDir()
-	}
-	_, err := exec.LookPath(path)
-	return err == nil
 }

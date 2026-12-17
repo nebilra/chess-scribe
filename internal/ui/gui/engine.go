@@ -2,22 +2,19 @@ package gui
 
 import (
 	"fmt"
-	"os"
-	"os/exec"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/corentings/chess/v2"
 
+	"github.com/patrix/chess-scribe/internal/config"
 	"github.com/patrix/chess-scribe/internal/engine"
 	"github.com/patrix/chess-scribe/internal/progress"
 	"github.com/patrix/chess-scribe/internal/session"
 	"github.com/patrix/chess-scribe/internal/store"
 	"github.com/patrix/chess-scribe/internal/themes"
 )
-
-const themeSettingKey = "theme"
 
 // EngineClient is the subset of internal/engine.Engine the GUI needs. Tests
 // can substitute a deterministic implementation.
@@ -119,15 +116,7 @@ func New(opts Options) (*App, error) {
 	if opts.EngineFactory == nil {
 		opts.EngineFactory = defaultEngineFactory
 	}
-	dbPath := opts.DBPath
-	if dbPath == "" {
-		var err error
-		dbPath, err = store.DefaultPath()
-		if err != nil {
-			return nil, err
-		}
-	}
-	st, err := store.Open(dbPath)
+	st, err := config.OpenStore(opts.DBPath)
 	if err != nil {
 		return nil, err
 	}
@@ -146,7 +135,7 @@ func New(opts Options) (*App, error) {
 		_ = st.Close()
 		return nil, err
 	}
-	a.engineReady = engineAvailable(opts.EnginePath)
+	a.engineReady = config.EngineAvailable(opts.EnginePath)
 	a.screen = ScreenHome
 	switch strings.ToLower(strings.TrimSpace(opts.Start)) {
 	case "play":
@@ -166,37 +155,12 @@ func New(opts Options) (*App, error) {
 }
 
 func (a *App) applyInitialThemeLocked(override string) error {
-	name := strings.TrimSpace(override)
-	if name == "" {
-		stored, err := a.st.Setting(themeSettingKey)
-		if err != nil {
-			return err
-		}
-		name = stored
+	id, err := config.ResolveTheme(a.st, override)
+	if err != nil {
+		return err
 	}
-	if name != "" {
-		if item, ok := themes.Lookup(name); ok {
-			a.themeID = item.ID
-			return nil
-		}
-		if strings.TrimSpace(override) != "" {
-			return fmt.Errorf("unknown theme %q", override)
-		}
-	}
-	a.themeID = themes.Default().ID
+	a.themeID = id
 	return nil
-}
-
-func engineAvailable(path string) bool {
-	if path == "" {
-		path = engine.DefaultPath
-	}
-	if strings.ContainsAny(path, `/\`) {
-		info, err := os.Stat(path)
-		return err == nil && !info.IsDir()
-	}
-	_, err := exec.LookPath(path)
-	return err == nil
 }
 
 // Close abandons any active session, waits for background engine work, and
@@ -672,7 +636,7 @@ func (a *App) themeApply() State {
 		a.themeSelected = a.themeID
 	}
 	if a.themeSelected != a.themeOriginal {
-		if err := a.st.SetSetting(themeSettingKey, a.themeSelected); err != nil {
+		if err := a.st.SetSetting(config.ThemeSettingKey, a.themeSelected); err != nil {
 			notice = &NoticeView{Title: "THEME NOT SAVED", Message: err.Error()}
 		}
 	}

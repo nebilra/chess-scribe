@@ -7,6 +7,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/patrix/chess-scribe/internal/config"
 	"github.com/patrix/chess-scribe/internal/progress"
 	"github.com/patrix/chess-scribe/internal/store"
 	"github.com/patrix/chess-scribe/internal/ui/tui"
@@ -25,22 +26,13 @@ func runProgress(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "usage: scribe progress [--db PATH] [--line] [--theme NAME]")
 		return 2
 	}
-	themeID, ok := parseTheme(*themeFlag)
-	if !ok {
-		fmt.Fprintf(stderr, "invalid theme %q: choose %s\n", *themeFlag, themeCatalog())
+	themeID, err := config.ParseTheme(*themeFlag)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
 		return 2
 	}
 
-	dbPath := *dbFlag
-	if dbPath == "" {
-		var err error
-		dbPath, err = store.DefaultPath()
-		if err != nil {
-			fmt.Fprintf(stderr, "database: %v\n", err)
-			return 1
-		}
-	}
-	st, err := store.Open(dbPath)
+	st, err := config.OpenStore(*dbFlag)
 	if err != nil {
 		fmt.Fprintf(stderr, "database: %v\n", err)
 		return 1

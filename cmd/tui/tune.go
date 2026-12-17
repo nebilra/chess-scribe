@@ -10,6 +10,7 @@ import (
 
 	"github.com/patrix/chess-scribe/internal/engine"
 	"github.com/patrix/chess-scribe/internal/game"
+	"github.com/patrix/chess-scribe/internal/session"
 )
 
 // defaultTuneReference is the fixed opponent used when --reference is omitted.
@@ -200,7 +201,7 @@ func playTuneGame(levelColor chess.Color, levelMove, referenceMove tuneMover, ma
 
 func printTuneGame(w io.Writer, number, total, level int, g tuneGame) {
 	fmt.Fprintf(w, "game %d/%d · level %d as %s · %s (%d plies)\n",
-		number, total, level, colorName(g.LevelColor), tuneOutcomeLabel(g), g.Plies)
+		number, total, level, session.ColorName(g.LevelColor), tuneOutcomeLabel(g), g.Plies)
 }
 
 func tuneOutcomeLabel(g tuneGame) string {

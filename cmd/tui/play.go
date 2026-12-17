@@ -11,6 +11,7 @@ import (
 	"github.com/corentings/chess/v2"
 
 	"github.com/patrix/chess-scribe/internal/board"
+	"github.com/patrix/chess-scribe/internal/config"
 	"github.com/patrix/chess-scribe/internal/engine"
 	"github.com/patrix/chess-scribe/internal/game"
 	"github.com/patrix/chess-scribe/internal/session"
@@ -38,23 +39,24 @@ func runPlay(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, `usage: scribe play [--engine PATH] [--level 1-12] [--color white|black] [--mode free|score-sheet] [--fen FEN] [--db PATH] [--pgn PATH] [--line] [--no-pixel] [--theme NAME]`)
 		return 2
 	}
-	if _, ok := engine.ProfileForLevel(*levelFlag); !ok {
-		fmt.Fprintf(stderr, "invalid level %d: use 1 through 12\n", *levelFlag)
+	if err := config.ValidateLevel(*levelFlag); err != nil {
+		fmt.Fprintln(stderr, err)
 		return 2
 	}
-	playerColor, ok := parseColor(*colorFlag)
-	if !ok {
-		fmt.Fprintf(stderr, "invalid colour %q: use white or black\n", *colorFlag)
+	playerColor, err := config.ParseColor(*colorFlag)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
 		return 2
 	}
-	mode, ok := parseMode(*modeFlag)
-	if !ok {
-		fmt.Fprintf(stderr, "invalid mode %q: use free or score-sheet\n", *modeFlag)
+	modeName, err := config.ParseMode(*modeFlag)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
 		return 2
 	}
-	themeID, ok := parseTheme(*themeFlag)
-	if !ok {
-		fmt.Fprintf(stderr, "invalid theme %q: choose %s\n", *themeFlag, themeCatalog())
+	mode := tui.ModeFromSession(modeName)
+	themeID, err := config.ParseTheme(*themeFlag)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
 		return 2
 	}
 
@@ -97,15 +99,7 @@ func runPlay(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	defer func() { _ = eng.Close() }()
 
-	dbPath := *dbFlag
-	if dbPath == "" {
-		dbPath, err = store.DefaultPath()
-		if err != nil {
-			fmt.Fprintf(stderr, "database: %v\n", err)
-			return 1
-		}
-	}
-	st, err := store.Open(dbPath)
+	st, err := config.OpenStore(*dbFlag)
 	if err != nil {
 		fmt.Fprintf(stderr, "database: %v\n", err)
 		return 1
@@ -321,7 +315,7 @@ func sessionResult(g *game.Game, player chess.Color) string {
 
 func printPosition(w io.Writer, g *game.Game, level int) {
 	fmt.Fprint(w, board.ASCII(g.Position()))
-	fmt.Fprintf(w, "%s to move · move %d · level %d\n", colorName(g.Turn()), (g.Position().Ply()+1)/2, level)
+	fmt.Fprintf(w, "%s to move · move %d · level %d\n", session.ColorName(g.Turn()), (g.Position().Ply()+1)/2, level)
 	if history := g.History(); len(history) > 0 {
 		fmt.Fprintln(w, board.History(history))
 	}
@@ -341,21 +335,4 @@ func printFinal(w io.Writer, g *game.Game) {
 	default:
 		fmt.Fprintln(w, "Draw.")
 	}
-}
-
-func parseColor(s string) (chess.Color, bool) {
-	switch strings.ToLower(strings.TrimSpace(s)) {
-	case "white", "w":
-		return chess.White, true
-	case "black", "b":
-		return chess.Black, true
-	}
-	return chess.NoColor, false
-}
-
-func colorName(c chess.Color) string {
-	if c == chess.Black {
-		return "Black"
-	}
-	return "White"
 }

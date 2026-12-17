@@ -307,6 +307,14 @@ func (m GameMode) SessionMode() string {
 	return session.ModeFreePlay
 }
 
+// ModeFromSession maps a canonical session mode name back to GameMode.
+func ModeFromSession(mode string) GameMode {
+	if mode == session.ModeScoreSheet {
+		return ModeScoreSheet
+	}
+	return ModeFreePlay
+}
+
 type tally = session.Tally
 
 type pauseOption struct {

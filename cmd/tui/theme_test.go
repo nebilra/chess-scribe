@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/patrix/chess-scribe/internal/config"
 	"github.com/patrix/chess-scribe/internal/store"
 	"github.com/patrix/chess-scribe/internal/ui/tui"
 )
@@ -22,13 +23,13 @@ func TestParseTheme(t *testing.T) {
 		{"nonsense", "", false},
 	}
 	for _, tc := range tests {
-		got, ok := parseTheme(tc.input)
-		if ok != tc.ok || got != tc.want {
-			t.Errorf("parseTheme(%q) = (%q, %v), want (%q, %v)", tc.input, got, ok, tc.want, tc.ok)
+		got, err := config.ParseTheme(tc.input)
+		if (err == nil) != tc.ok || got != tc.want {
+			t.Errorf("ParseTheme(%q) = (%q, %v), want (%q, %v)", tc.input, got, err, tc.want, tc.ok)
 		}
 	}
-	if catalog := themeCatalog(); !strings.Contains(catalog, "slate (default)") {
-		t.Fatalf("themeCatalog() = %q, missing default marker", catalog)
+	if catalog := config.ThemeCatalog(); !strings.Contains(catalog, "slate (default)") {
+		t.Fatalf("ThemeCatalog() = %q, missing default marker", catalog)
 	}
 }
 
@@ -48,7 +49,7 @@ func TestApplyThemeOverrideAndPersistence(t *testing.T) {
 	if tui.CurrentTheme() != "slate" {
 		t.Fatalf("default theme = %q, want slate", tui.CurrentTheme())
 	}
-	if err := st.SetSetting(themeSettingKey, "gruvbox"); err != nil {
+	if err := st.SetSetting(config.ThemeSettingKey, "gruvbox"); err != nil {
 		t.Fatalf("SetSetting: %v", err)
 	}
 	if err := applyTheme(st, ""); err != nil {
@@ -63,7 +64,7 @@ func TestApplyThemeOverrideAndPersistence(t *testing.T) {
 	if tui.CurrentTheme() != "nord" {
 		t.Fatalf("override theme = %q, want nord", tui.CurrentTheme())
 	}
-	if err := st.SetSetting(themeSettingKey, "removed-theme"); err != nil {
+	if err := st.SetSetting(config.ThemeSettingKey, "removed-theme"); err != nil {
 		t.Fatalf("SetSetting stale: %v", err)
 	}
 	if err := applyTheme(st, ""); err != nil {

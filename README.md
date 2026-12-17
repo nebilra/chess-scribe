@@ -414,12 +414,15 @@ The main packages:
 | `internal/ui/gui/` | GUI view-model state machine reusing the core packages |
 | `internal/ui/tui/` | Full-screen TUI, layout, and board renderers |
 | `internal/themes/` | Colour schemes and the shared role catalogue |
+| `internal/config/` | CLI options, validation, theme resolution, engine lookup |
+| `internal/session/` | Shared play, sprint/daily, and drill session state |
+| `internal/board/` | Board presentation shared by both front ends |
 | `internal/san/` | SAN resolver, error classes, and grading |
 | `internal/game/` | Game state, move application, and PGN export |
 | `internal/engine/` | Stockfish UCI adapter and level ladder |
-| `internal/drill/` | Drill generation and grading |
+| `internal/drill/` | Drill generation, grading, and summaries |
 | `internal/sprint/` | Sprint problem generation and scoring |
-| `internal/store/` | SQLite session log and progress queries |
+| `internal/store/` | SQLite session log, finish workflows, and progress queries |
 | `assets/` | Embedded piece artwork |
 
 The product spec, including the resolver rules and the milestones, is in

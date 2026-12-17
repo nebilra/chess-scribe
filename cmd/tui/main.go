@@ -10,9 +10,9 @@ import (
 
 	"github.com/corentings/chess/v2"
 
+	"github.com/patrix/chess-scribe/internal/config"
 	"github.com/patrix/chess-scribe/internal/engine"
 	"github.com/patrix/chess-scribe/internal/san"
-	"github.com/patrix/chess-scribe/internal/themes"
 	"github.com/patrix/chess-scribe/internal/ui/tui"
 )
 
@@ -89,18 +89,18 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		printUsage(stderr)
 		return 2
 	}
-	if _, ok := engine.ProfileForLevel(*levelFlag); !ok {
-		fmt.Fprintf(stderr, "invalid level %d: use 1 through 12\n", *levelFlag)
+	if err := config.ValidateLevel(*levelFlag); err != nil {
+		fmt.Fprintln(stderr, err)
 		return 2
 	}
-	playerColor, ok := parseColor(*colorFlag)
-	if !ok {
-		fmt.Fprintf(stderr, "invalid colour %q: use white or black\n", *colorFlag)
+	playerColor, err := config.ParseColor(*colorFlag)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
 		return 2
 	}
-	themeID, ok := parseTheme(*themeFlag)
-	if !ok {
-		fmt.Fprintf(stderr, "invalid theme %q: choose %s\n", *themeFlag, themeCatalog())
+	themeID, err := config.ParseTheme(*themeFlag)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
 		return 2
 	}
 	if !tui.Available(stdin, stdout) {
@@ -135,9 +135,9 @@ func runSprint(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "usage: scribe sprint [--db PATH] [--no-pixel] [--theme NAME]")
 		return 2
 	}
-	themeID, ok := parseTheme(*themeFlag)
-	if !ok {
-		fmt.Fprintf(stderr, "invalid theme %q: choose %s\n", *themeFlag, themeCatalog())
+	themeID, err := config.ParseTheme(*themeFlag)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
 		return 2
 	}
 	if !tui.Available(stdin, stdout) {
@@ -172,9 +172,9 @@ func runDaily(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "usage: scribe daily [--db PATH] [--no-pixel] [--theme NAME]")
 		return 2
 	}
-	themeID, ok := parseTheme(*themeFlag)
-	if !ok {
-		fmt.Fprintf(stderr, "invalid theme %q: choose %s\n", *themeFlag, themeCatalog())
+	themeID, err := config.ParseTheme(*themeFlag)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
 		return 2
 	}
 	if !tui.Available(stdin, stdout) {
@@ -196,39 +196,6 @@ func runDaily(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	})
 }
 
-func parseTheme(value string) (string, bool) {
-	if strings.TrimSpace(value) == "" {
-		return "", true
-	}
-	selected, ok := themes.Lookup(value)
-	if !ok {
-		return "", false
-	}
-	return selected.ID, true
-}
-
-func themeCatalog() string {
-	parts := make([]string, 0, len(themes.All()))
-	for _, item := range themes.All() {
-		name := item.ID
-		if item.ID == themes.Default().ID {
-			name += " (default)"
-		}
-		parts = append(parts, name)
-	}
-	return strings.Join(parts, ", ")
-}
-
-func parseMode(value string) (tui.GameMode, bool) {
-	switch strings.ToLower(strings.TrimSpace(value)) {
-	case "free", "free-play", "freeplay":
-		return tui.ModeFreePlay, true
-	case "score-sheet", "score_sheet", "sheet", "strict":
-		return tui.ModeScoreSheet, true
-	}
-	return tui.ModeFreePlay, false
-}
-
 func printUsage(w io.Writer) {
 	fmt.Fprintln(w, "scribe — type the moves. learn the notation.")
 	fmt.Fprintln(w)
@@ -243,7 +210,7 @@ func printUsage(w io.Writer) {
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Menu flags: --level 1-12, --color white|black, --engine PATH, --db PATH,")
 	fmt.Fprintln(w, "            --no-pixel, --theme NAME")
-	fmt.Fprintln(w, "Themes: "+themeCatalog())
+	fmt.Fprintln(w, "Themes: "+config.ThemeCatalog())
 	fmt.Fprintln(w, "scribe play also takes --mode free|score-sheet, --pgn PATH, and --line.")
 }
 

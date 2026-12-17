@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"github.com/patrix/chess-scribe/internal/config"
 	"strings"
 	"testing"
 )
@@ -129,8 +130,8 @@ func TestParseMode(t *testing.T) {
 		"nonsense":    false,
 	}
 	for value, want := range cases {
-		if _, ok := parseMode(value); ok != want {
-			t.Errorf("parseMode(%q) ok = %v, want %v", value, ok, want)
+		if _, err := config.ParseMode(value); (err == nil) != want {
+			t.Errorf("ParseMode(%q) err = %v, want ok=%v", value, err, want)
 		}
 	}
 }

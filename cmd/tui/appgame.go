@@ -9,7 +9,7 @@ import (
 	"github.com/patrix/chess-scribe/internal/engine"
 	"github.com/patrix/chess-scribe/internal/game"
 	"github.com/patrix/chess-scribe/internal/progress"
-	"github.com/patrix/chess-scribe/internal/session"
+	coresession "github.com/patrix/chess-scribe/internal/session"
 	"github.com/patrix/chess-scribe/internal/store"
 	"github.com/patrix/chess-scribe/internal/ui/tui"
 )
@@ -52,14 +52,10 @@ func runOneGame(session *tui.Session, st *store.Store, settings tui.GameSettings
 	}
 	defer func() { _ = eng.Close() }()
 
-	variant := "free"
-	if settings.Mode == tui.ModeScoreSheet {
-		variant = "score-sheet"
-	}
 	sessionID, err := st.StartSession(store.Session{
 		Mode:        "play",
-		Variant:     variant,
-		PlayerColor: strings.ToLower(colorName(player)),
+		Variant:     coresession.ModeVariant(settings.Mode.SessionMode()),
+		PlayerColor: coresession.PlayerColorName(player),
 		Level:       settings.Level,
 		StartFEN:    g.FEN(),
 	})
@@ -149,11 +145,11 @@ func runOneGame(session *tui.Session, st *store.Store, settings tui.GameSettings
 }
 
 func levelCoach(outcome tui.PlayOutcome, settings tui.GameSettings) (int, string) {
-	return session.LevelCoach(settings.Mode.SessionMode(), outcome.Result,
+	return coresession.LevelCoach(settings.Mode.SessionMode(), outcome.Result,
 		outcome.Stats.Accepted, outcome.Stats.Errors, outcome.Stats.Strikes,
 		outcome.Stats.Hints, settings.Level)
 }
 
 func gameOverText(outcome tui.PlayOutcome, settings tui.GameSettings, player chess.Color) (string, string) {
-	return session.GameOverText(outcome.Reason, outcome.Result, settings.Mode.SessionMode(), settings.Level, player)
+	return coresession.GameOverText(outcome.Reason, outcome.Result, settings.Mode.SessionMode(), settings.Level, player)
 }

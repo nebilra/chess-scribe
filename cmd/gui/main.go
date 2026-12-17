@@ -10,11 +10,9 @@ import (
 	"os"
 	"strings"
 
-	"github.com/corentings/chess/v2"
 	"github.com/wailsapp/wails/v3/pkg/application"
 
-	"github.com/patrix/chess-scribe/internal/engine"
-	"github.com/patrix/chess-scribe/internal/themes"
+	"github.com/patrix/chess-scribe/internal/config"
 	"github.com/patrix/chess-scribe/internal/ui/gui"
 )
 
@@ -30,14 +28,14 @@ func main() {
 
 	var app *application.App
 	core, err := gui.New(gui.Options{
-		EnginePath: opts.enginePath,
-		DBPath:     opts.dbPath,
-		PGNPath:    opts.pgnPath,
-		FEN:        opts.fen,
-		Level:      opts.level,
-		Color:      opts.color,
-		Mode:       opts.mode,
-		Theme:      opts.theme,
+		EnginePath: opts.EnginePath,
+		DBPath:     opts.DBPath,
+		PGNPath:    opts.PGNPath,
+		FEN:        opts.FEN,
+		Level:      opts.Level,
+		Color:      opts.Color,
+		Mode:       opts.Mode,
+		Theme:      opts.Theme,
 		Start:      opts.start,
 		Emit: func(state gui.State) {
 			if app != nil {
@@ -95,24 +93,12 @@ func main() {
 }
 
 type cliOptions struct {
-	enginePath string
-	dbPath     string
-	pgnPath    string
-	fen        string
-	level      int
-	color      chess.Color
-	mode       string
-	theme      string
-	start      string
+	config.Options
+	start string
 }
 
 func parseOptions(args []string) (cliOptions, error) {
-	opts := cliOptions{
-		enginePath: engine.DefaultPath,
-		level:      engine.DefaultLevel,
-		color:      chess.White,
-		mode:       gui.ModeFreePlay,
-	}
+	opts := cliOptions{Options: config.DefaultOptions()}
 	if len(args) > 0 {
 		switch args[0] {
 		case "play", "sprint", "daily", "drill", "progress", "theme":
@@ -123,11 +109,11 @@ func parseOptions(args []string) (cliOptions, error) {
 
 	flags := flag.NewFlagSet("scribe-gui", flag.ContinueOnError)
 	flags.SetOutput(os.Stderr)
-	enginePath := flags.String("engine", engine.DefaultPath, "path to a UCI engine")
+	enginePath := flags.String("engine", opts.EnginePath, "path to a UCI engine")
 	dbFlag := flags.String("db", "", "SQLite database path")
 	pgnFlag := flags.String("pgn", "", "write finished games as PGN to this path")
 	fenFlag := flags.String("fen", "", "starting FEN (default: standard)")
-	levelFlag := flags.Int("level", engine.DefaultLevel, "engine level 1-12")
+	levelFlag := flags.Int("level", opts.Level, "engine level 1-12")
 	colorFlag := flags.String("color", "white", "player colour: white or black")
 	modeFlag := flags.String("mode", "free", "game mode: free or score-sheet")
 	themeFlag := flags.String("theme", "", "colour theme")
@@ -140,24 +126,20 @@ func parseOptions(args []string) (cliOptions, error) {
 		printUsage(os.Stderr)
 		return opts, fmt.Errorf("scribe-gui: unexpected arguments: %s", strings.Join(flags.Args(), " "))
 	}
-	if _, ok := engine.ProfileForLevel(*levelFlag); !ok {
-		return opts, fmt.Errorf("invalid level %d: use 1 through 12", *levelFlag)
+	if err := config.ValidateLevel(*levelFlag); err != nil {
+		return opts, err
 	}
-	playerColor, ok := parseColor(*colorFlag)
-	if !ok {
-		return opts, fmt.Errorf("invalid colour %q: use white or black", *colorFlag)
+	color, err := config.ParseColor(*colorFlag)
+	if err != nil {
+		return opts, err
 	}
-	mode, ok := parseMode(*modeFlag)
-	if !ok {
-		return opts, fmt.Errorf("invalid mode %q: use free or score-sheet", *modeFlag)
+	mode, err := config.ParseMode(*modeFlag)
+	if err != nil {
+		return opts, err
 	}
-	themeID := ""
-	if strings.TrimSpace(*themeFlag) != "" {
-		item, ok := themes.Lookup(*themeFlag)
-		if !ok {
-			return opts, fmt.Errorf("invalid theme %q", *themeFlag)
-		}
-		themeID = item.ID
+	themeID, err := config.ParseTheme(*themeFlag)
+	if err != nil {
+		return opts, err
 	}
 	start := opts.start
 	if strings.TrimSpace(*startFlag) != "" {
@@ -172,36 +154,16 @@ func parseOptions(args []string) (cliOptions, error) {
 		start = ""
 	}
 
-	opts.enginePath = *enginePath
-	opts.dbPath = *dbFlag
-	opts.pgnPath = *pgnFlag
-	opts.fen = *fenFlag
-	opts.level = *levelFlag
-	opts.color = playerColor
-	opts.mode = mode
-	opts.theme = themeID
+	opts.EnginePath = *enginePath
+	opts.DBPath = *dbFlag
+	opts.PGNPath = *pgnFlag
+	opts.FEN = *fenFlag
+	opts.Level = *levelFlag
+	opts.Color = color
+	opts.Mode = mode
+	opts.Theme = themeID
 	opts.start = start
 	return opts, nil
-}
-
-func parseColor(value string) (chess.Color, bool) {
-	switch strings.ToLower(strings.TrimSpace(value)) {
-	case "white", "w":
-		return chess.White, true
-	case "black", "b":
-		return chess.Black, true
-	}
-	return chess.NoColor, false
-}
-
-func parseMode(value string) (string, bool) {
-	switch strings.ToLower(strings.TrimSpace(value)) {
-	case "free", "free-play", "freeplay":
-		return gui.ModeFreePlay, true
-	case "score-sheet", "score_sheet", "sheet", "strict":
-		return gui.ModeScoreSheet, true
-	}
-	return gui.ModeFreePlay, false
 }
 
 func printUsage(w *os.File) {

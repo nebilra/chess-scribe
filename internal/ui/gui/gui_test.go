@@ -2,6 +2,7 @@ package gui
 
 import (
 	"errors"
+	"github.com/patrix/chess-scribe/internal/config"
 	"os"
 	"path/filepath"
 	"strings"
@@ -864,7 +865,7 @@ func TestProgressAndThemePersistence(t *testing.T) {
 	if err != nil {
 		t.Fatalf("store.Open: %v", err)
 	}
-	if err := st.SetSetting(themeSettingKey, "nord"); err != nil {
+	if err := st.SetSetting(config.ThemeSettingKey, "nord"); err != nil {
 		t.Fatalf("SetSetting: %v", err)
 	}
 	_ = st.Close()
@@ -895,7 +896,7 @@ func TestProgressAndThemePersistence(t *testing.T) {
 		t.Fatalf("apply screen=%q theme=%q", state.Screen, state.ThemeID)
 	}
 	app.mu.Lock()
-	stored, err := app.st.Setting(themeSettingKey)
+	stored, err := app.st.Setting(config.ThemeSettingKey)
 	app.mu.Unlock()
 	if err != nil || stored != "dracula" {
 		t.Fatalf("stored theme = %q err=%v", stored, err)
