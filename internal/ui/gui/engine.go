@@ -391,7 +391,7 @@ func (a *App) setupViewLocked() *SetupView {
 }
 
 // HomeChoose navigates from the home menu.
-func (a *App) HomeChoose(choice string) State {
+func (a *App) homeChoose(choice string) State {
 	quit := false
 	a.mu.Lock()
 	switch strings.ToLower(strings.TrimSpace(choice)) {
@@ -433,7 +433,7 @@ func (a *App) stateUnlockedForReturn() State {
 }
 
 // GoHome returns to the home screen, abandoning any active session.
-func (a *App) GoHome() State {
+func (a *App) goHome() State {
 	a.mu.Lock()
 	a.goHomeLocked()
 	a.mu.Unlock()
@@ -476,7 +476,7 @@ func (a *App) goHomeLocked() {
 }
 
 // SetupSetLevel updates the level on the setup card.
-func (a *App) SetupSetLevel(level int) State {
+func (a *App) setupSetLevel(level int) State {
 	if level < engine.LevelMin {
 		level = engine.LevelMin
 	}
@@ -491,7 +491,7 @@ func (a *App) SetupSetLevel(level int) State {
 }
 
 // SetupAdjustLevel moves the level by delta within 1-12.
-func (a *App) SetupAdjustLevel(delta int) State {
+func (a *App) setupAdjustLevel(delta int) State {
 	a.mu.Lock()
 	level := a.settings.Level + delta
 	if level < engine.LevelMin {
@@ -507,7 +507,7 @@ func (a *App) SetupAdjustLevel(delta int) State {
 }
 
 // SetupSetColor switches the player's colour.
-func (a *App) SetupSetColor(color string) State {
+func (a *App) setupSetColor(color string) State {
 	a.mu.Lock()
 	if strings.ToLower(strings.TrimSpace(color)) == "black" {
 		a.settings.Color = chess.Black
@@ -520,7 +520,7 @@ func (a *App) SetupSetColor(color string) State {
 }
 
 // SetupSetMode switches between Free Play and Score Sheet.
-func (a *App) SetupSetMode(mode string) State {
+func (a *App) setupSetMode(mode string) State {
 	a.mu.Lock()
 	if mode == ModeScoreSheet {
 		a.settings.Mode = ModeScoreSheet
@@ -533,7 +533,7 @@ func (a *App) SetupSetMode(mode string) State {
 }
 
 // DismissNotice closes a notice and lands on home.
-func (a *App) DismissNotice() State {
+func (a *App) dismissNotice() State {
 	a.mu.Lock()
 	a.notice = nil
 	a.screen = ScreenHome
@@ -652,7 +652,7 @@ func (a *App) openThemeLocked() {
 }
 
 // ThemePreview applies a theme live without saving it.
-func (a *App) ThemePreview(id string) State {
+func (a *App) themePreview(id string) State {
 	a.mu.Lock()
 	if a.screen == ScreenTheme {
 		if item, ok := themes.Lookup(id); ok {
@@ -665,7 +665,7 @@ func (a *App) ThemePreview(id string) State {
 }
 
 // ThemeApply saves the selected theme and returns home.
-func (a *App) ThemeApply() State {
+func (a *App) themeApply() State {
 	notice := (*NoticeView)(nil)
 	a.mu.Lock()
 	if a.themeSelected == "" {
@@ -685,7 +685,7 @@ func (a *App) ThemeApply() State {
 }
 
 // ThemeCancel restores the original theme and returns home.
-func (a *App) ThemeCancel() State {
+func (a *App) themeCancel() State {
 	a.mu.Lock()
 	if a.themeOriginal != "" {
 		a.themeID = a.themeOriginal

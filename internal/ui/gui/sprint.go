@@ -22,7 +22,7 @@ type runSession struct {
 }
 
 // SprintStart begins a regular sprint from the intro screen.
-func (a *App) SprintStart() State {
+func (a *App) sprintStart() State {
 	a.mu.Lock()
 	if a.screen == ScreenSprintIntro {
 		a.startRunLocked(false, time.Time{}, 0, "SPRINT")
@@ -32,7 +32,7 @@ func (a *App) SprintStart() State {
 }
 
 // DailyStart begins today's daily sheet if it has not been scored yet.
-func (a *App) DailyStart() State {
+func (a *App) dailyStart() State {
 	a.mu.Lock()
 	if a.screen == ScreenDailyIntro && a.dailyIntro != nil && a.dailyIntro.Completed == nil {
 		date := a.dailyIntro.Date
@@ -156,7 +156,7 @@ func (a *App) runSettleExpired(token int, gen uint64) {
 }
 
 // SprintInput mirrors typing, backspace, and clearing in a sprint run.
-func (a *App) SprintInput(text string) State {
+func (a *App) sprintInput(text string) State {
 	a.mu.Lock()
 	if rs := a.run; rs != nil && a.screen == ScreenRun && !rs.closed {
 		rs.run.Input(text)
@@ -170,7 +170,7 @@ func (a *App) SprintInput(text string) State {
 }
 
 // SprintSubmit submits the current buffer immediately.
-func (a *App) SprintSubmit() State {
+func (a *App) sprintSubmit() State {
 	a.mu.Lock()
 	if rs := a.run; rs != nil && a.screen == ScreenRun && !rs.closed {
 		rs.run.Submit()
@@ -185,7 +185,7 @@ func (a *App) SprintSubmit() State {
 
 // SprintEsc ends a run (with confirmation while the clock is running) or
 // backs out of the intro.
-func (a *App) SprintEsc() State {
+func (a *App) sprintEsc() State {
 	a.mu.Lock()
 	if a.closed {
 		a.mu.Unlock()
@@ -207,7 +207,7 @@ func (a *App) SprintEsc() State {
 }
 
 // SprintConfirmQuit answers the end-run confirmation.
-func (a *App) SprintConfirmQuit(yes bool) State {
+func (a *App) sprintConfirmQuit(yes bool) State {
 	a.mu.Lock()
 	if rs := a.run; rs != nil && a.screen == ScreenRun && !rs.closed && rs.run.State().ConfirmQuit {
 		rs.run.ConfirmQuit(yes)
@@ -232,7 +232,7 @@ func (a *App) abortRunToHomeLocked(rs *runSession) {
 }
 
 // SprintAgain starts another sprint from the result screen.
-func (a *App) SprintAgain() State {
+func (a *App) sprintAgain() State {
 	a.mu.Lock()
 	if a.screen == ScreenSprintResult {
 		a.startRunLocked(false, time.Time{}, 0, "SPRINT")

@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { SprintResultView } from "../lib/types";
-  import { fire } from "../lib/session.svelte";
+  import { fire, quit } from "../lib/session.svelte";
   import { formatInt } from "../lib/theme";
   import ScoreTable from "../components/ScoreTable.svelte";
   import MissList from "../components/MissList.svelte";
@@ -22,7 +22,7 @@
         break;
       case "q":
         event.preventDefault();
-        void fire("Quit");
+        quit();
         break;
       default:
         break;
@@ -89,7 +89,7 @@
       <div class="result-actions card card-pad">
         <button class="btn btn-primary" type="button" onclick={() => fire("SprintAgain")}>Run again <span class="kbd">Enter</span></button>
         <button class="btn" type="button" onclick={() => fire("GoHome")}>Home <span class="kbd">Esc</span></button>
-        <button class="btn btn-ghost" type="button" onclick={() => fire("Quit")}>Quit <span class="kbd">q</span></button>
+        <button class="btn btn-ghost" type="button" onclick={() => quit()}>Quit <span class="kbd">q</span></button>
       </div>
     </div>
   </div>

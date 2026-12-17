@@ -71,7 +71,7 @@ func (a *App) drillSetupViewLocked(ds *drillSetupState) *DrillSetupView {
 }
 
 // DrillSetupSelectKind chooses a drill type.
-func (a *App) DrillSetupSelectKind(kind string) State {
+func (a *App) drillSetupSelectKind(kind string) State {
 	a.mu.Lock()
 	if ds := a.drillSetup; ds != nil && a.screen == ScreenDrillSetup {
 		selected, ok := drill.ParseKind(kind)
@@ -85,7 +85,7 @@ func (a *App) DrillSetupSelectKind(kind string) State {
 }
 
 // DrillSetupSelectCount chooses the number of drills.
-func (a *App) DrillSetupSelectCount(count int) State {
+func (a *App) drillSetupSelectCount(count int) State {
 	a.mu.Lock()
 	if ds := a.drillSetup; ds != nil && a.screen == ScreenDrillSetup {
 		for _, allowed := range drill.Counts {
@@ -101,7 +101,7 @@ func (a *App) DrillSetupSelectCount(count int) State {
 }
 
 // DrillSetupStart generates the set and opens the first drill.
-func (a *App) DrillSetupStart() State {
+func (a *App) drillSetupStart() State {
 	a.mu.Lock()
 	ds := a.drillSetup
 	if ds == nil || a.screen != ScreenDrillSetup {
@@ -201,7 +201,7 @@ func (a *App) drillSettleExpired(token int, gen uint64) {
 }
 
 // DrillInput updates the typed answer for non-reading drills.
-func (a *App) DrillInput(text string) State {
+func (a *App) drillInput(text string) State {
 	a.mu.Lock()
 	if ds := a.drill; ds != nil && a.screen == ScreenDrill && !ds.closed {
 		ds.drill.Input(text)
@@ -212,7 +212,7 @@ func (a *App) DrillInput(text string) State {
 }
 
 // DrillSubmit submits the typed answer immediately.
-func (a *App) DrillSubmit() State {
+func (a *App) drillSubmit() State {
 	a.mu.Lock()
 	if ds := a.drill; ds != nil && a.screen == ScreenDrill && !ds.closed {
 		ds.drill.Submit()
@@ -223,7 +223,7 @@ func (a *App) DrillSubmit() State {
 }
 
 // DrillPendingAnswer answers a fuzzy-typo correction prompt.
-func (a *App) DrillPendingAnswer(yes bool) State {
+func (a *App) drillPendingAnswer(yes bool) State {
 	a.mu.Lock()
 	if ds := a.drill; ds != nil && a.screen == ScreenDrill && !ds.closed {
 		ds.drill.PendingAnswer(yes)
@@ -234,7 +234,7 @@ func (a *App) DrillPendingAnswer(yes bool) State {
 }
 
 // DrillHint advances the hint ladder.
-func (a *App) DrillHint() State {
+func (a *App) drillHint() State {
 	a.mu.Lock()
 	if ds := a.drill; ds != nil && a.screen == ScreenDrill && !ds.closed {
 		ds.drill.Hint()
@@ -244,7 +244,7 @@ func (a *App) DrillHint() State {
 }
 
 // DrillReviewNext moves past the review card to the next drill or summary.
-func (a *App) DrillReviewNext() State {
+func (a *App) drillReviewNext() State {
 	a.mu.Lock()
 	ds := a.drill
 	if ds == nil || a.screen != ScreenDrill || ds.closed {
@@ -264,7 +264,7 @@ func (a *App) DrillReviewNext() State {
 }
 
 // DrillEnd ends the set early and shows the summary for what was answered.
-func (a *App) DrillEnd() State {
+func (a *App) drillEnd() State {
 	a.mu.Lock()
 	if ds := a.drill; ds != nil && a.screen == ScreenDrill && !ds.closed {
 		a.endDrillLocked(ds)
@@ -386,7 +386,7 @@ func (a *App) drillViewLocked(ds *drillSession) *DrillView {
 }
 
 // DrillPickSquare selects a square by click during a reading drill.
-func (a *App) DrillPickSquare(square string) State {
+func (a *App) drillPickSquare(square string) State {
 	a.mu.Lock()
 	if ds := a.drill; ds != nil && a.screen == ScreenDrill && !ds.closed {
 		ds.drill.PickSquare(square)
@@ -397,7 +397,7 @@ func (a *App) DrillPickSquare(square string) State {
 }
 
 // DrillSelectCursor acts like Enter on the reading-drill cursor.
-func (a *App) DrillSelectCursor() State {
+func (a *App) drillSelectCursor() State {
 	a.mu.Lock()
 	if ds := a.drill; ds != nil && a.screen == ScreenDrill && !ds.closed {
 		ds.drill.SelectCursor()
@@ -408,7 +408,7 @@ func (a *App) DrillSelectCursor() State {
 }
 
 // DrillMoveCursor moves the reading-drill cursor.
-func (a *App) DrillMoveCursor(dx, dy int) State {
+func (a *App) drillMoveCursor(dx, dy int) State {
 	a.mu.Lock()
 	if ds := a.drill; ds != nil && a.screen == ScreenDrill && !ds.closed {
 		ds.drill.MoveCursor(dx, dy)
@@ -418,7 +418,7 @@ func (a *App) DrillMoveCursor(dx, dy int) State {
 }
 
 // DrillCancelSelection cancels a selected reading-drill piece.
-func (a *App) DrillCancelSelection() State {
+func (a *App) drillCancelSelection() State {
 	a.mu.Lock()
 	if ds := a.drill; ds != nil && a.screen == ScreenDrill && !ds.closed {
 		ds.drill.CancelSelection()

@@ -104,11 +104,11 @@ func waitFor(t *testing.T, app *App, desc string, cond func(State) bool) State {
 
 func enterGame(t *testing.T, app *App, mode string) State {
 	t.Helper()
-	state := app.HomeChoose(mode)
+	state := app.homeChoose(mode)
 	if state.Screen != ScreenSetup {
 		t.Fatalf("HomeChoose(%q) screen = %q, want setup", mode, state.Screen)
 	}
-	state = app.SetupStart()
+	state = app.setupStart()
 	if state.Screen != ScreenGame || state.Game == nil {
 		t.Fatalf("SetupStart screen = %q, want game (setup msg %q)", state.Screen, setupMessage(state))
 	}
@@ -134,31 +134,31 @@ func TestHomeAndSetup(t *testing.T) {
 	if state.Home.Tip == "" {
 		t.Fatal("home tip empty")
 	}
-	state = app.HomeChoose("score-sheet")
+	state = app.homeChoose("score-sheet")
 	if state.Screen != ScreenSetup || state.Setup.Mode != ModeScoreSheet {
 		t.Fatalf("setup = %+v", state.Setup)
 	}
-	state = app.SetupAdjustLevel(3)
+	state = app.setupAdjustLevel(3)
 	if state.Setup.Level != 7 {
 		t.Fatalf("level = %d, want 7", state.Setup.Level)
 	}
-	state = app.SetupSetLevel(99)
+	state = app.setupSetLevel(99)
 	if state.Setup.Level != 12 {
 		t.Fatalf("clamped level = %d, want 12", state.Setup.Level)
 	}
-	state = app.SetupSetLevel(-4)
+	state = app.setupSetLevel(-4)
 	if state.Setup.Level != 1 {
 		t.Fatalf("clamped level = %d, want 1", state.Setup.Level)
 	}
-	state = app.SetupSetColor("black")
+	state = app.setupSetColor("black")
 	if state.Setup.PlayerColor != "black" {
 		t.Fatalf("color = %q", state.Setup.PlayerColor)
 	}
-	state = app.SetupSetMode(ModeFreePlay)
+	state = app.setupSetMode(ModeFreePlay)
 	if state.Setup.Mode != ModeFreePlay || state.Setup.ModeLabel != "Free Play" {
 		t.Fatalf("mode = %+v", state.Setup)
 	}
-	state = app.GoHome()
+	state = app.goHome()
 	if state.Screen != ScreenHome {
 		t.Fatalf("GoHome screen = %q", state.Screen)
 	}
@@ -167,11 +167,11 @@ func TestHomeAndSetup(t *testing.T) {
 func TestSetupRequiresEngine(t *testing.T) {
 	app := newFakeApp(t, Options{})
 	app.engineReady = false
-	state := app.HomeChoose("free")
+	state := app.homeChoose("free")
 	if state.Setup.EngineReady {
 		t.Fatal("setup should report engine missing")
 	}
-	state = app.SetupStart()
+	state = app.setupStart()
 	if state.Screen != ScreenSetup || !strings.Contains(state.Setup.Message, "Stockfish is required") {
 		t.Fatalf("state = %+v setup=%+v", state, state.Setup)
 	}
@@ -187,7 +187,7 @@ func TestGameAutoSubmitAndEngineReply(t *testing.T) {
 		t.Fatalf("turn = %q playerTurn=%v", state.Game.Board.Turn, state.Game.PlayerTurn)
 	}
 	// A complete move auto-submits after the settle delay.
-	state = app.GameSetBuffer("e4")
+	state = app.gameSetBuffer("e4")
 	if state.Game.Input != "e4" {
 		t.Fatalf("input = %q", state.Game.Input)
 	}
@@ -221,8 +221,8 @@ func TestGameInexactAndCorrection(t *testing.T) {
 	app := newFakeApp(t, Options{}, "e7e5")
 	enterGame(t, app, "free")
 
-	state := app.GameSetBuffer("e2e4")
-	state = app.GameSubmit()
+	state := app.gameSetBuffer("e2e4")
+	state = app.gameSubmit()
 	if !strings.Contains(state.Game.Message, "Long algebraic") || state.Game.MessageStyle != "amber" {
 		t.Fatalf("inexact message = %q style=%q", state.Game.Message, state.Game.MessageStyle)
 	}
@@ -236,15 +236,15 @@ func TestGameInexactAndCorrection(t *testing.T) {
 		t.Fatalf("stats = %+v", state.Game.Stats)
 	}
 
-	state = app.GameSetBuffer("Nf4")
-	state = app.GameSubmit()
+	state = app.gameSetBuffer("Nf4")
+	state = app.gameSubmit()
 	if state.Game.Pending == nil || state.Game.Pending.Kind != "corrected" {
 		t.Fatalf("pending = %+v message=%q", state.Game.Pending, state.Game.Message)
 	}
 	if !strings.Contains(state.Game.Message, "Did you mean Nf3?") {
 		t.Fatalf("message = %q", state.Game.Message)
 	}
-	state = app.GamePendingAnswer(true)
+	state = app.gamePendingAnswer(true)
 	if state.Game.Pending != nil {
 		t.Fatal("pending not cleared")
 	}
@@ -257,15 +257,15 @@ func TestGameInexactAndCorrection(t *testing.T) {
 func TestGameCorrectionDeclinedScoresStrike(t *testing.T) {
 	app := newFakeApp(t, Options{}, "e7e5")
 	enterGame(t, app, "score-sheet")
-	state := app.GameSetBuffer("Nf4")
-	state = app.GameSubmit()
+	state := app.gameSetBuffer("Nf4")
+	state = app.gameSubmit()
 	if state.Game.Pending == nil {
 		t.Fatal("expected correction prompt")
 	}
 	if !strings.Contains(state.Game.Message, "strike 1/3") {
 		t.Fatalf("message = %q", state.Game.Message)
 	}
-	state = app.GamePendingAnswer(false)
+	state = app.gamePendingAnswer(false)
 	if state.Game.Pending != nil {
 		t.Fatal("pending should clear after decline")
 	}
@@ -284,15 +284,15 @@ func TestGameAmbiguityChoice(t *testing.T) {
 	const both = "k7/8/8/8/8/2p5/1P6/4B2K w - - 0 1"
 	app := newFakeApp(t, Options{FEN: both})
 	enterGame(t, app, "free")
-	state := app.GameSetBuffer("bxc3")
-	state = app.GameSubmit()
+	state := app.gameSetBuffer("bxc3")
+	state = app.gameSubmit()
 	if state.Game.Pending == nil || state.Game.Pending.Kind != "ambiguous" {
 		t.Fatalf("pending = %+v message=%q", state.Game.Pending, state.Game.Message)
 	}
 	if !strings.Contains(state.Game.Message, "y = bxc3 · n = Bxc3") {
 		t.Fatalf("message = %q", state.Game.Message)
 	}
-	state = app.GamePendingAnswer(false)
+	state = app.gamePendingAnswer(false)
 	if state.Game.Pending != nil {
 		t.Fatal("pending not cleared")
 	}
@@ -304,13 +304,13 @@ func TestGameAmbiguityChoice(t *testing.T) {
 func TestScoreSheetThreeStrikes(t *testing.T) {
 	app := newFakeApp(t, Options{})
 	enterGame(t, app, "score-sheet")
-	state := app.GameHint()
+	state := app.gameHint()
 	if !strings.Contains(state.Game.Message, "No hints in Score Sheet") {
 		t.Fatalf("hint message = %q", state.Game.Message)
 	}
 	for i := 0; i < session.MaxStrikes; i++ {
-		app.GameSetBuffer("Ke2")
-		state = app.GameSubmit()
+		app.gameSetBuffer("Ke2")
+		state = app.gameSubmit()
 	}
 	if state.Screen != ScreenGameOver || state.GameOver == nil {
 		t.Fatalf("screen = %q", state.Screen)
@@ -321,7 +321,7 @@ func TestScoreSheetThreeStrikes(t *testing.T) {
 	if len(state.GameOver.Mistakes) != 1 || state.GameOver.Mistakes[0].Count != session.MaxStrikes {
 		t.Fatalf("mistakes = %+v", state.GameOver.Mistakes)
 	}
-	state = app.GameOverAction("setup")
+	state = app.gameOverAction("setup")
 	if state.Screen != ScreenSetup {
 		t.Fatalf("setup action screen = %q", state.Screen)
 	}
@@ -331,18 +331,18 @@ func TestFreePlayHintTakebackPauseResignAndRematch(t *testing.T) {
 	app := newFakeApp(t, Options{}, "e7e5")
 	enterGame(t, app, "free")
 
-	app.GameSetBuffer("e4")
-	app.GameSubmit()
+	app.gameSetBuffer("e4")
+	app.gameSubmit()
 	waitFor(t, app, "engine e5", func(s State) bool {
 		return s.Game != nil && len(s.Game.History) == 2
 	})
 
-	state := app.GameTakeBack()
+	state := app.gameTakeBack()
 	if len(state.Game.History) != 0 || !strings.Contains(state.Game.Message, "2 plies") {
 		t.Fatalf("takeback history=%+v message=%q", state.Game.History, state.Game.Message)
 	}
 
-	state = app.GameHint()
+	state = app.gameHint()
 	if state.Game.Thinking != true && state.Game.HintText == "" {
 		t.Fatalf("hint state = %+v", state.Game)
 	}
@@ -352,7 +352,7 @@ func TestFreePlayHintTakebackPauseResignAndRematch(t *testing.T) {
 	if state.Game.HintLevel != 1 {
 		t.Fatalf("hint level = %d", state.Game.HintLevel)
 	}
-	state = app.GameHint()
+	state = app.gameHint()
 	if state.Game.HintText != "It starts on e2." || state.Game.HintLevel != 2 {
 		t.Fatalf("hint level 2 = %q level=%d", state.Game.HintText, state.Game.HintLevel)
 	}
@@ -365,11 +365,11 @@ func TestFreePlayHintTakebackPauseResignAndRematch(t *testing.T) {
 	if hinted != 1 {
 		t.Fatalf("hint highlighted squares = %d, want 1", hinted)
 	}
-	state = app.GameHint()
+	state = app.gameHint()
 	if !strings.Contains(state.Game.HintText, "Write e4") || state.Game.HintLevel != 3 {
 		t.Fatalf("hint level 3 = %q level=%d", state.Game.HintText, state.Game.HintLevel)
 	}
-	state = app.GameHint()
+	state = app.gameHint()
 	if state.Game.HintText != "No more hints." {
 		t.Fatalf("hint cap = %q", state.Game.HintText)
 	}
@@ -377,42 +377,42 @@ func TestFreePlayHintTakebackPauseResignAndRematch(t *testing.T) {
 		t.Fatalf("hints used = %d, want 3", state.Game.Stats.Hints)
 	}
 
-	state = app.GamePause()
+	state = app.gamePause()
 	if !state.Game.Paused {
 		t.Fatal("game should be paused")
 	}
 	if len(state.Game.PauseOptions) != 7 {
 		t.Fatalf("pause options = %+v", state.Game.PauseOptions)
 	}
-	state = app.GamePauseAction("flip")
+	state = app.gamePauseAction("flip")
 	if state.Game.Paused || state.Game.Flipped == false {
 		t.Fatalf("flip paused=%v flipped=%v", state.Game.Paused, state.Game.Flipped)
 	}
-	state = app.GamePause()
-	state = app.GamePauseAction("quit")
+	state = app.gamePause()
+	state = app.gamePauseAction("quit")
 	if state.Game.Confirm != "quit" {
 		t.Fatalf("confirm = %q", state.Game.Confirm)
 	}
-	state = app.GameConfirm(false)
+	state = app.gameConfirm(false)
 	if state.Game.Confirm != "" || !state.Game.Paused {
 		t.Fatalf("after decline confirm=%q paused=%v", state.Game.Confirm, state.Game.Paused)
 	}
-	state = app.GamePauseAction("resign")
-	state = app.GameConfirm(true)
+	state = app.gamePauseAction("resign")
+	state = app.gameConfirm(true)
 	if state.Screen != ScreenGameOver || state.GameOver.Title != "RESIGNED — Stockfish wins" || state.GameOver.Result != "Stockfish wins" {
 		t.Fatalf("game over = screen %q %+v", state.Screen, state.GameOver)
 	}
 	if len(state.GameOver.Actions) == 0 || state.GameOver.Actions[0].Action != "rematch" {
 		t.Fatalf("actions = %+v", state.GameOver.Actions)
 	}
-	state = app.GameOverAction("rematch")
+	state = app.gameOverAction("rematch")
 	if state.Screen != ScreenGame || state.Game == nil || state.Game.Level != 4 {
 		t.Fatalf("rematch state = %+v", state)
 	}
 	// Quit to menu from the pause menu abandons the game.
-	app.GamePause()
-	app.GamePauseAction("quit")
-	state = app.GameConfirm(true)
+	app.gamePause()
+	app.gamePauseAction("quit")
+	state = app.gameConfirm(true)
 	if state.Screen != ScreenHome {
 		t.Fatalf("quit-to-menu screen = %q", state.Screen)
 	}
@@ -421,13 +421,13 @@ func TestFreePlayHintTakebackPauseResignAndRematch(t *testing.T) {
 func TestTakeBackNothingAndScoreSheetRefuses(t *testing.T) {
 	app := newFakeApp(t, Options{})
 	enterGame(t, app, "score-sheet")
-	state := app.GameTakeBack()
+	state := app.gameTakeBack()
 	if !strings.Contains(state.Game.Message, "No takebacks in Score Sheet") {
 		t.Fatalf("message = %q", state.Game.Message)
 	}
-	app.GoHome()
+	app.goHome()
 	enterGame(t, app, "free")
-	state = app.GameTakeBack()
+	state = app.gameTakeBack()
 	if !strings.Contains(state.Game.Message, "Nothing to take back") {
 		t.Fatalf("message = %q", state.Game.Message)
 	}
@@ -437,13 +437,13 @@ func TestGameCheckmateGameOverAndPGN(t *testing.T) {
 	pgnPath := filepath.Join(t.TempDir(), "game.pgn")
 	app := newFakeApp(t, Options{PGNPath: pgnPath}, "e7e5", "d8h4")
 	enterGame(t, app, "free")
-	app.GameSetBuffer("f2f3")
-	app.GameSubmit()
+	app.gameSetBuffer("f2f3")
+	app.gameSubmit()
 	waitFor(t, app, "engine e5", func(s State) bool {
 		return s.Game != nil && len(s.Game.History) == 2
 	})
-	app.GameSetBuffer("g2g4")
-	app.GameSubmit()
+	app.gameSetBuffer("g2g4")
+	app.gameSubmit()
 	state := waitFor(t, app, "checkmate", func(s State) bool {
 		return s.Screen == ScreenGameOver
 	})
@@ -483,8 +483,8 @@ func TestLevelCoach(t *testing.T) {
 func TestGameErrorReplayAvailableAndDrillAction(t *testing.T) {
 	app := newFakeApp(t, Options{}, "e7e5", "b8c6")
 	enterGame(t, app, "free")
-	app.GameSetBuffer("e2e4")
-	state := app.GameSubmit()
+	app.gameSetBuffer("e2e4")
+	state := app.gameSubmit()
 	if state.Game.MessageStyle != "amber" {
 		t.Fatalf("want inexact accepted move, got %q", state.Game.Message)
 	}
@@ -492,14 +492,14 @@ func TestGameErrorReplayAvailableAndDrillAction(t *testing.T) {
 		return s.Game != nil && len(s.Game.History) == 2
 	})
 	// Move a second time with an inexact long-algebraic move and finish via resign.
-	app.GameSetBuffer("g1f3")
-	app.GameSubmit()
+	app.gameSetBuffer("g1f3")
+	app.gameSubmit()
 	waitFor(t, app, "engine reply 2", func(s State) bool {
 		return s.Game != nil && len(s.Game.History) == 4
 	})
-	app.GamePause()
-	app.GamePauseAction("resign")
-	state = app.GameConfirm(true)
+	app.gamePause()
+	app.gamePauseAction("resign")
+	state = app.gameConfirm(true)
 	if !state.GameOver.DrillAvailable {
 		t.Fatalf("drill should be available for replay: %+v", state.GameOver)
 	}
@@ -512,7 +512,7 @@ func TestGameErrorReplayAvailableAndDrillAction(t *testing.T) {
 	if !hasDrill {
 		t.Fatalf("actions missing drill: %+v", state.GameOver.Actions)
 	}
-	state = app.GameOverAction("drill")
+	state = app.gameOverAction("drill")
 	if state.Screen != ScreenDrillSetup || state.DrillSetup == nil {
 		t.Fatalf("screen = %q", state.Screen)
 	}
@@ -523,11 +523,11 @@ func TestGameErrorReplayAvailableAndDrillAction(t *testing.T) {
 
 func TestSprintRunScoringAndResult(t *testing.T) {
 	app := newFakeApp(t, Options{})
-	state := app.HomeChoose("sprint")
+	state := app.homeChoose("sprint")
 	if state.Screen != ScreenSprintIntro || state.SprintIntro == nil || len(state.SprintIntro.Top) != 0 {
 		t.Fatalf("sprint intro = %+v", state.SprintIntro)
 	}
-	state = app.SprintStart()
+	state = app.sprintStart()
 	if state.Screen != ScreenRun || state.Run == nil || state.Run.Running {
 		t.Fatalf("run state = %+v", state.Run)
 	}
@@ -537,11 +537,11 @@ func TestSprintRunScoringAndResult(t *testing.T) {
 	if sanAnswer == "" {
 		t.Fatal("empty sprint answer")
 	}
-	state = app.SprintInput(sanAnswer)
+	state = app.sprintInput(sanAnswer)
 	if !state.Run.Running || state.Run.Input != sanAnswer {
 		t.Fatalf("after input running=%v input=%q", state.Run.Running, state.Run.Input)
 	}
-	state = app.SprintSubmit()
+	state = app.sprintSubmit()
 	if state.Run.Score != 100 || state.Run.Exact != 1 || state.Run.Streak != 1 || state.Run.BestStreak != 1 {
 		t.Fatalf("after exact submit run = %+v", state.Run)
 	}
@@ -567,15 +567,15 @@ func TestSprintRunScoringAndResult(t *testing.T) {
 	if state.SprintResult.Note != "" {
 		t.Fatalf("note = %q", state.SprintResult.Note)
 	}
-	state = app.SprintAgain()
+	state = app.sprintAgain()
 	if state.Screen != ScreenRun || state.Run.Score != 0 {
 		t.Fatalf("again state = %+v", state.Run)
 	}
-	state = app.SprintEsc()
+	state = app.sprintEsc()
 	if state.Screen != ScreenHome {
 		t.Fatalf("esc from idle run screen = %q", state.Screen)
 	}
-	state = app.HomeChoose("sprint")
+	state = app.homeChoose("sprint")
 	if len(state.SprintIntro.Top) != 1 || state.SprintIntro.Top[0].Score != 100 {
 		t.Fatalf("intro top after save = %+v", state.SprintIntro.Top)
 	}
@@ -583,34 +583,34 @@ func TestSprintRunScoringAndResult(t *testing.T) {
 
 func TestSprintMissAndAbort(t *testing.T) {
 	app := newFakeApp(t, Options{})
-	app.HomeChoose("sprint")
-	app.SprintStart()
-	state := app.SprintInput("zz")
+	app.homeChoose("sprint")
+	app.sprintStart()
+	state := app.sprintInput("zz")
 	if !state.Run.Running {
 		t.Fatal("first key should start clock")
 	}
-	state = app.SprintSubmit()
+	state = app.sprintSubmit()
 	if state.Run.Score != 0 || state.Run.Misses != 1 || state.Run.Streak != 0 {
 		t.Fatalf("after miss run = %+v", state.Run)
 	}
 	if !strings.HasPrefix(state.Run.Feedback, "✗") {
 		t.Fatalf("feedback = %q", state.Run.Feedback)
 	}
-	state = app.SprintEsc()
+	state = app.sprintEsc()
 	if !state.Run.ConfirmQuit {
 		t.Fatal("expected end-run confirmation")
 	}
-	state = app.SprintConfirmQuit(false)
+	state = app.sprintConfirmQuit(false)
 	if state.Run.ConfirmQuit {
 		t.Fatal("confirmation should close on no")
 	}
-	state = app.SprintEsc()
-	state = app.SprintConfirmQuit(true)
+	state = app.sprintEsc()
+	state = app.sprintConfirmQuit(true)
 	if state.Screen != ScreenHome {
 		t.Fatalf("abort screen = %q", state.Screen)
 	}
 	// Aborted runs are not saved.
-	state = app.HomeChoose("sprint")
+	state = app.homeChoose("sprint")
 	if len(state.SprintIntro.Top) != 0 {
 		t.Fatalf("aborted run should not be saved: %+v", state.SprintIntro.Top)
 	}
@@ -618,10 +618,10 @@ func TestSprintMissAndAbort(t *testing.T) {
 
 func TestSprintZeroScoreNotSaved(t *testing.T) {
 	app := newFakeApp(t, Options{})
-	app.HomeChoose("sprint")
-	app.SprintStart()
-	app.SprintInput("x")
-	app.SprintSubmit()
+	app.homeChoose("sprint")
+	app.sprintStart()
+	app.sprintInput("x")
+	app.sprintSubmit()
 	app.mu.Lock()
 	app.now = func() time.Time { return time.Now().Add(2 * time.Minute) }
 	app.mu.Unlock()
@@ -636,19 +636,19 @@ func TestSprintZeroScoreNotSaved(t *testing.T) {
 
 func TestDailySheetOncePerDay(t *testing.T) {
 	app := newFakeApp(t, Options{})
-	state := app.HomeChoose("daily")
+	state := app.homeChoose("daily")
 	if state.Screen != ScreenDailyIntro || state.DailyIntro == nil || state.DailyIntro.Completed != nil {
 		t.Fatalf("daily intro = %+v", state.DailyIntro)
 	}
-	state = app.DailyStart()
+	state = app.dailyStart()
 	if state.Screen != ScreenRun || state.Run == nil || !state.Run.IsDaily || state.Run.Title != "DAILY" {
 		t.Fatalf("daily run = %+v", state.Run)
 	}
 	app.mu.Lock()
 	answer := app.run.run.State().Problem.SAN
 	app.mu.Unlock()
-	app.SprintInput(answer)
-	app.SprintSubmit()
+	app.sprintInput(answer)
+	app.sprintSubmit()
 	app.mu.Lock()
 	app.now = func() time.Time { return time.Now().Add(2 * time.Minute) }
 	app.mu.Unlock()
@@ -659,15 +659,15 @@ func TestDailySheetOncePerDay(t *testing.T) {
 	if state.DailyResult.Summary.Streak != 1 || state.DailyResult.Summary.Best != 100 || !state.DailyResult.Summary.NewBest {
 		t.Fatalf("summary = %+v", state.DailyResult.Summary)
 	}
-	state = app.GoHome()
+	state = app.goHome()
 	if state.Screen != ScreenHome {
 		t.Fatalf("home screen = %q", state.Screen)
 	}
-	state = app.HomeChoose("daily")
+	state = app.homeChoose("daily")
 	if state.DailyIntro.Completed == nil || state.DailyIntro.Completed.Score != 100 || state.DailyIntro.Streak != 1 {
 		t.Fatalf("daily intro after completion = %+v", state.DailyIntro)
 	}
-	state = app.DailyStart()
+	state = app.dailyStart()
 	if state.Screen != ScreenDailyIntro {
 		t.Fatalf("second daily start should stay on intro, got %q", state.Screen)
 	}
@@ -675,16 +675,16 @@ func TestDailySheetOncePerDay(t *testing.T) {
 
 func TestDrillCoordinateAutoSubmitAndSummary(t *testing.T) {
 	app := newFakeApp(t, Options{})
-	state := app.HomeChoose("drill")
+	state := app.homeChoose("drill")
 	if state.Screen != ScreenDrillSetup || len(state.DrillSetup.Kinds) != 5 || len(state.DrillSetup.Counts) != 4 {
 		t.Fatalf("drill setup = %+v", state.DrillSetup)
 	}
-	state = app.DrillSetupSelectKind("coordinate")
-	state = app.DrillSetupSelectCount(5)
+	state = app.drillSetupSelectKind("coordinate")
+	state = app.drillSetupSelectCount(5)
 	if state.DrillSetup.SelectedKind != "coordinate" || state.DrillSetup.SelectedCount != 5 {
 		t.Fatalf("setup selection = %+v", state.DrillSetup)
 	}
-	state = app.DrillSetupStart()
+	state = app.drillSetupStart()
 	if state.Screen != ScreenDrill || state.Drill == nil || state.Drill.Total != 5 || state.Drill.Kind != "coordinate" {
 		t.Fatalf("drill start = %+v", state.Drill)
 	}
@@ -700,21 +700,21 @@ func TestDrillCoordinateAutoSubmitAndSummary(t *testing.T) {
 	app.mu.Lock()
 	target := app.drill.drill.State().Current.Target()
 	app.mu.Unlock()
-	state = app.DrillInput(target)
+	state = app.drillInput(target)
 	state = waitFor(t, app, "coordinate review", func(s State) bool {
 		return s.Drill != nil && s.Drill.Review
 	})
 	if !strings.Contains(state.Drill.Message, "✓") || state.Drill.Stats.Exact != 1 {
 		t.Fatalf("review = %+v", state.Drill)
 	}
-	state = app.DrillEnd()
+	state = app.drillEnd()
 	if state.Screen != ScreenDrillSummary || state.DrillSummary == nil || state.DrillSummary.Total != 1 {
 		t.Fatalf("summary = %+v", state.DrillSummary)
 	}
 	if state.DrillSummary.Exact != 1 || state.DrillSummary.ExactRate != 100 {
 		t.Fatalf("summary numbers = %+v", state.DrillSummary)
 	}
-	state = app.GoHome()
+	state = app.goHome()
 	if state.Screen != ScreenHome {
 		t.Fatalf("home = %q", state.Screen)
 	}
@@ -722,10 +722,10 @@ func TestDrillCoordinateAutoSubmitAndSummary(t *testing.T) {
 
 func TestDrillReadingSelectionAndCursor(t *testing.T) {
 	app := newFakeApp(t, Options{})
-	app.HomeChoose("drill")
-	app.DrillSetupSelectKind("reading")
-	app.DrillSetupSelectCount(5)
-	state := app.DrillSetupStart()
+	app.homeChoose("drill")
+	app.drillSetupSelectKind("reading")
+	app.drillSetupSelectCount(5)
+	state := app.drillSetupStart()
 	if state.Drill.Kind != "reading" || !state.Drill.IsReading {
 		t.Fatalf("drill = %+v", state.Drill)
 	}
@@ -745,29 +745,29 @@ func TestDrillReadingSelectionAndCursor(t *testing.T) {
 	if opponentFirst == "" {
 		t.Fatal("no opponent piece on first reading board")
 	}
-	state = app.DrillPickSquare(opponentFirst)
+	state = app.drillPickSquare(opponentFirst)
 	if state.Drill.HasSelected || !strings.Contains(state.Drill.Message, "Pick a piece of the side to move") {
 		t.Fatalf("picking opponent piece should warn: %+v", state.Drill)
 	}
-	state = app.DrillPickSquare(from)
+	state = app.drillPickSquare(from)
 	if !state.Drill.HasSelected || state.Drill.Selected != from {
 		t.Fatalf("select from = %+v", state.Drill)
 	}
-	state = app.DrillCancelSelection()
+	state = app.drillCancelSelection()
 	if state.Drill.HasSelected {
 		t.Fatal("selection should cancel")
 	}
-	state = app.DrillPickSquare(from)
-	state = app.DrillPickSquare(to)
+	state = app.drillPickSquare(from)
+	state = app.drillPickSquare(to)
 	if !state.Drill.Review || state.Drill.Stats.Exact != 1 {
 		t.Fatalf("reading answer review = %+v", state.Drill)
 	}
-	state = app.DrillReviewNext()
+	state = app.drillReviewNext()
 	if state.Drill.Index != 1 || state.Drill.Review {
 		t.Fatalf("next drill = %+v", state.Drill)
 	}
 	// Cursor keyboard movement clamps to the board.
-	state = app.DrillMoveCursor(-20, 20)
+	state = app.drillMoveCursor(-20, 20)
 	if state.Drill.Cursor != "a8" {
 		t.Fatalf("cursor = %q, want a8", state.Drill.Cursor)
 	}
@@ -782,7 +782,7 @@ func TestDrillReadingSelectionAndCursor(t *testing.T) {
 	if opponentSquare == "" {
 		t.Fatal("no opponent piece on board")
 	}
-	state = app.DrillPickSquare(opponentSquare)
+	state = app.drillPickSquare(opponentSquare)
 	if !strings.Contains(state.Drill.Message, "Pick a piece of the side to move") {
 		t.Fatalf("message = %q", state.Drill.Message)
 	}
@@ -790,20 +790,20 @@ func TestDrillReadingSelectionAndCursor(t *testing.T) {
 
 func TestDrillTranscribePendingAndHint(t *testing.T) {
 	app := newFakeApp(t, Options{})
-	app.HomeChoose("drill")
-	state := app.DrillSetupStart()
+	app.homeChoose("drill")
+	state := app.drillSetupStart()
 	if state.Drill.Kind != "transcribe" {
 		t.Fatalf("kind = %q", state.Drill.Kind)
 	}
 	app.mu.Lock()
 	answer := app.drill.drill.State().Current.SAN
 	app.mu.Unlock()
-	state = app.DrillHint()
+	state = app.drillHint()
 	if !strings.Contains(state.Drill.HintText, "The piece is a") || state.Drill.HintLevel != 1 {
 		t.Fatalf("hint = %+v", state.Drill)
 	}
-	state = app.DrillInput(answer)
-	state = app.DrillSubmit()
+	state = app.drillInput(answer)
+	state = app.drillSubmit()
 	if !state.Drill.Review || !strings.Contains(state.Drill.Message, "✓") {
 		t.Fatalf("review = %+v", state.Drill)
 	}
@@ -814,10 +814,10 @@ func TestDrillTranscribePendingAndHint(t *testing.T) {
 
 func TestDrillCoordinateFullSetSummary(t *testing.T) {
 	app := newFakeApp(t, Options{})
-	app.HomeChoose("drill")
-	app.DrillSetupSelectKind("coordinate")
-	app.DrillSetupSelectCount(5)
-	state := app.DrillSetupStart()
+	app.homeChoose("drill")
+	app.drillSetupSelectKind("coordinate")
+	app.drillSetupSelectCount(5)
+	state := app.drillSetupStart()
 	for i := 0; i < 5; i++ {
 		if state.Screen != ScreenDrill || state.Drill == nil || state.Drill.Index != i {
 			t.Fatalf("drill %d state = %+v", i, state.Drill)
@@ -825,14 +825,14 @@ func TestDrillCoordinateFullSetSummary(t *testing.T) {
 		app.mu.Lock()
 		target := app.drill.drill.State().Current.Target()
 		app.mu.Unlock()
-		app.DrillInput(target)
+		app.drillInput(target)
 		state = waitFor(t, app, "coordinate review", func(s State) bool {
 			return s.Drill != nil && s.Drill.Review
 		})
 		if state.Drill.Stats.Exact != i+1 {
 			t.Fatalf("exact after drill %d = %d", i, state.Drill.Stats.Exact)
 		}
-		state = app.DrillReviewNext()
+		state = app.drillReviewNext()
 	}
 	if state.Screen != ScreenDrillSummary || state.DrillSummary == nil {
 		t.Fatalf("final state = %+v", state)
@@ -847,12 +847,12 @@ func TestDrillCoordinateFullSetSummary(t *testing.T) {
 
 func TestDrillErrorReplayUnavailable(t *testing.T) {
 	app := newFakeApp(t, Options{})
-	state := app.HomeChoose("drill")
+	state := app.homeChoose("drill")
 	if state.DrillSetup.ErrorReplayAvailable {
 		t.Fatal("fresh library has no errors to replay")
 	}
-	state = app.DrillSetupSelectKind("error_replay")
-	state = app.DrillSetupStart()
+	state = app.drillSetupSelectKind("error_replay")
+	state = app.drillSetupStart()
 	if state.Screen != ScreenDrillSetup || !strings.Contains(state.DrillSetup.Message, "No replayable errors") {
 		t.Fatalf("message = %q screen=%q", state.DrillSetup.Message, state.Screen)
 	}
@@ -879,18 +879,18 @@ func TestProgressAndThemePersistence(t *testing.T) {
 	if _, ok := themes.Lookup("nord"); !ok {
 		t.Fatal("nord theme missing from catalogue")
 	}
-	app.HomeChoose("theme")
-	state := app.ThemePreview("gruvbox")
+	app.homeChoose("theme")
+	state := app.themePreview("gruvbox")
 	if state.Theme.Selected != "gruvbox" || state.ThemeID != "gruvbox" {
 		t.Fatalf("preview = %+v theme=%q", state.Theme, state.ThemeID)
 	}
-	state = app.ThemeCancel()
+	state = app.themeCancel()
 	if state.Screen != ScreenHome || state.ThemeID != "nord" {
 		t.Fatalf("cancel screen=%q theme=%q", state.Screen, state.ThemeID)
 	}
-	app.HomeChoose("theme")
-	app.ThemePreview("dracula")
-	state = app.ThemeApply()
+	app.homeChoose("theme")
+	app.themePreview("dracula")
+	state = app.themeApply()
 	if state.Screen != ScreenHome || state.ThemeID != "dracula" {
 		t.Fatalf("apply screen=%q theme=%q", state.Screen, state.ThemeID)
 	}
@@ -900,7 +900,7 @@ func TestProgressAndThemePersistence(t *testing.T) {
 	if err != nil || stored != "dracula" {
 		t.Fatalf("stored theme = %q err=%v", stored, err)
 	}
-	state = app.HomeChoose("progress")
+	state = app.homeChoose("progress")
 	if state.Screen != ScreenProgress || state.Progress == nil || len(state.Progress.Modes) != 2 {
 		t.Fatalf("progress = %+v", state.Progress)
 	}
@@ -912,20 +912,20 @@ func TestProgressAndThemePersistence(t *testing.T) {
 func TestProgressAfterPlayedGame(t *testing.T) {
 	app := newFakeApp(t, Options{}, "e7e5")
 	enterGame(t, app, "free")
-	app.GameSetBuffer("e4")
-	app.GameSubmit()
+	app.gameSetBuffer("e4")
+	app.gameSubmit()
 	waitFor(t, app, "engine reply", func(s State) bool {
 		return s.Game != nil && len(s.Game.History) == 2
 	})
-	app.GamePause()
-	app.GamePauseAction("resign")
-	app.GameConfirm(true)
-	app.GameOverAction("home")
+	app.gamePause()
+	app.gamePauseAction("resign")
+	app.gameConfirm(true)
+	app.gameOverAction("home")
 	state := app.GetState()
 	if !strings.Contains(state.Home.Stats, "30d exact 100%") || !strings.Contains(state.Home.Stats, "1 game") {
 		t.Fatalf("home stats = %q", state.Home.Stats)
 	}
-	state = app.HomeChoose("progress")
+	state = app.homeChoose("progress")
 	if state.Progress == nil || state.Progress.Exact.Value != "100%" || state.Progress.GamesCompleted != 1 {
 		t.Fatalf("progress = %+v", state.Progress)
 	}
@@ -954,15 +954,15 @@ func TestCatalog(t *testing.T) {
 
 func TestNoticeOnInvalidFEN(t *testing.T) {
 	app := newFakeApp(t, Options{FEN: "not a fen"})
-	enterGameExpectNotice := app.HomeChoose("free")
+	enterGameExpectNotice := app.homeChoose("free")
 	if enterGameExpectNotice.Screen != ScreenSetup {
 		t.Fatalf("screen = %q", enterGameExpectNotice.Screen)
 	}
-	state := app.SetupStart()
+	state := app.setupStart()
 	if state.Notice == nil || state.Notice.Title != "INVALID POSITION" || state.Screen != ScreenHome {
 		t.Fatalf("state = %+v notice=%+v", state, state.Notice)
 	}
-	state = app.DismissNotice()
+	state = app.dismissNotice()
 	if state.Notice != nil || state.Screen != ScreenHome {
 		t.Fatalf("after dismiss = %+v", state)
 	}

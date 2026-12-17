@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Catalog, HomeView } from "../lib/types";
-  import { fire } from "../lib/session.svelte";
+  import { fire, quit } from "../lib/session.svelte";
 
   let {
     home,
@@ -70,7 +70,7 @@
         break;
       case "q":
         event.preventDefault();
-        void fire("Quit");
+        quit();
         break;
       default:
         break;
@@ -152,7 +152,7 @@
       <span><span class="kbd">?</span> help</span>
       <span><span class="kbd">q</span> quit</span>
     </div>
-    <button class="btn btn-ghost btn-sm" type="button" onclick={() => fire("Quit")}>Quit</button>
+    <button class="btn btn-ghost btn-sm" type="button" onclick={() => quit()}>Quit</button>
   </div>
 </div>
 

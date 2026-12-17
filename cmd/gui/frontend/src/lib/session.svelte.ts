@@ -47,7 +47,7 @@ export async function boot() {
 
 export function callState(method: string, ...args: unknown[]): Promise<State> {
   const run = chain.then(async () => {
-    const next = (await Call.ByName(methodPrefix + method, ...args)) as State;
+    const next = (await Call.ByName(methodPrefix + "Command", method, args)) as State;
     applyState(next);
     return next;
   });
@@ -60,6 +60,10 @@ export function callState(method: string, ...args: unknown[]): Promise<State> {
 
 export function fire(method: string, ...args: unknown[]) {
   void callState(method, ...args).catch(() => undefined);
+}
+
+export function quit() {
+  void Call.ByName(methodPrefix + "Quit").catch(() => undefined);
 }
 
 export function setError(message: string | null) {

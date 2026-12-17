@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { DailyIntroView } from "../lib/types";
-  import { fire } from "../lib/session.svelte";
+  import { fire, quit } from "../lib/session.svelte";
 
   let { intro, onhelp }: { intro: DailyIntroView; onhelp: () => void } = $props();
 
@@ -23,7 +23,7 @@
         break;
       case "q":
         event.preventDefault();
-        void fire("Quit");
+        quit();
         break;
       default:
         break;

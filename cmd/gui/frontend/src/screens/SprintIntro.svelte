@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Catalog, SprintIntroView } from "../lib/types";
-  import { fire } from "../lib/session.svelte";
+  import { fire, quit } from "../lib/session.svelte";
   import ScoreTable from "../components/ScoreTable.svelte";
 
   let {
@@ -30,7 +30,7 @@
         break;
       case "q":
         event.preventDefault();
-        void fire("Quit");
+        quit();
         break;
       default:
         break;

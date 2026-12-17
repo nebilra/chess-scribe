@@ -77,7 +77,7 @@ func (a *App) cleanupGame(gs *gameSession) {
 }
 
 // SetupStart begins a game using the current setup choices.
-func (a *App) SetupStart() State {
+func (a *App) setupStart() State {
 	a.mu.Lock()
 	if !a.engineReady {
 		a.setupMessage = "Stockfish is required for games. Install it or pass --engine PATH."
@@ -220,7 +220,7 @@ func (a *App) handleEngineResult(token int, hint bool, id, ply int, move *chess.
 }
 
 // GameSetBuffer accepts the current text in the input box.
-func (a *App) GameSetBuffer(text string) State {
+func (a *App) gameSetBuffer(text string) State {
 	a.mu.Lock()
 	if gs := a.game; gs != nil && !gs.closed && a.screen == ScreenGame {
 		gs.play.SetBuffer(text)
@@ -231,7 +231,7 @@ func (a *App) GameSetBuffer(text string) State {
 }
 
 // GameSubmit submits the current buffer immediately.
-func (a *App) GameSubmit() State {
+func (a *App) gameSubmit() State {
 	a.mu.Lock()
 	if gs := a.game; gs != nil && a.screen == ScreenGame && !gs.closed {
 		gs.play.Submit()
@@ -242,7 +242,7 @@ func (a *App) GameSubmit() State {
 }
 
 // GamePendingAnswer answers a correction or ambiguity prompt.
-func (a *App) GamePendingAnswer(yes bool) State {
+func (a *App) gamePendingAnswer(yes bool) State {
 	a.mu.Lock()
 	if gs := a.game; gs != nil && a.screen == ScreenGame && !gs.closed {
 		gs.play.PendingAnswer(yes)
@@ -253,7 +253,7 @@ func (a *App) GamePendingAnswer(yes bool) State {
 }
 
 // GameHint asks for the next hint level in Free Play.
-func (a *App) GameHint() State {
+func (a *App) gameHint() State {
 	a.mu.Lock()
 	if gs := a.game; gs != nil && a.screen == ScreenGame && !gs.closed {
 		gs.play.Hint()
@@ -264,7 +264,7 @@ func (a *App) GameHint() State {
 }
 
 // GameTakeBack reverts the player's last move in Free Play.
-func (a *App) GameTakeBack() State {
+func (a *App) gameTakeBack() State {
 	a.mu.Lock()
 	if gs := a.game; gs != nil && a.screen == ScreenGame && !gs.closed {
 		gs.play.TakeBack()
@@ -275,7 +275,7 @@ func (a *App) GameTakeBack() State {
 }
 
 // GameRecall recalls the previous input when the buffer is empty.
-func (a *App) GameRecall() State {
+func (a *App) gameRecall() State {
 	a.mu.Lock()
 	if gs := a.game; gs != nil && a.screen == ScreenGame && !gs.closed {
 		gs.play.Recall()
@@ -286,7 +286,7 @@ func (a *App) GameRecall() State {
 }
 
 // GamePause opens the pause menu.
-func (a *App) GamePause() State {
+func (a *App) gamePause() State {
 	a.mu.Lock()
 	if gs := a.game; gs != nil && a.screen == ScreenGame && !gs.closed {
 		gs.play.Pause()
@@ -311,7 +311,7 @@ func pauseOptions(play *session.Play) []PauseOption {
 }
 
 // GamePauseAction invokes one action from the pause menu.
-func (a *App) GamePauseAction(action string) State {
+func (a *App) gamePauseAction(action string) State {
 	a.mu.Lock()
 	if gs := a.game; gs != nil && a.screen == ScreenGame && !gs.closed {
 		gs.play.PauseAction(action)
@@ -322,7 +322,7 @@ func (a *App) GamePauseAction(action string) State {
 }
 
 // GameConfirm answers the resign or quit confirmation prompt.
-func (a *App) GameConfirm(yes bool) State {
+func (a *App) gameConfirm(yes bool) State {
 	a.mu.Lock()
 	if gs := a.game; gs != nil && a.screen == ScreenGame && !gs.closed {
 		gs.play.Confirm(yes)
@@ -527,7 +527,7 @@ func (a *App) showGameOverLocked(gs *gameSession) {
 }
 
 // GameOverAction handles a choice on the result screen.
-func (a *App) GameOverAction(action string) State {
+func (a *App) gameOverAction(action string) State {
 	a.mu.Lock()
 	quit := false
 	if a.screen == ScreenGameOver && a.gameOver != nil {
