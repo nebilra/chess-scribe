@@ -413,7 +413,7 @@ The main packages:
 | `cmd/gui/frontend/` | Svelte 5 + Vite GUI view |
 | `internal/ui/gui/` | GUI view-model state machine reusing the core packages |
 | `internal/ui/tui/` | Full-screen TUI, layout, and board renderers |
-| `internal/ui/tui/themes/` | Colour schemes shared by the TUI and GUI |
+| `internal/themes/` | Colour schemes and the shared role catalogue |
 | `internal/san/` | SAN resolver, error classes, and grading |
 | `internal/game/` | Game state, move application, and PGN export |
 | `internal/engine/` | Stockfish UCI adapter and level ladder |

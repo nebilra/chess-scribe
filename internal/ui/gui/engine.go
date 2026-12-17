@@ -14,7 +14,7 @@ import (
 	"github.com/patrix/chess-scribe/internal/progress"
 	"github.com/patrix/chess-scribe/internal/session"
 	"github.com/patrix/chess-scribe/internal/store"
-	"github.com/patrix/chess-scribe/internal/ui/tui/themes"
+	"github.com/patrix/chess-scribe/internal/themes"
 )
 
 const themeSettingKey = "theme"

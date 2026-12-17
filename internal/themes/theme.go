@@ -1,4 +1,4 @@
-// Package themes defines the colour schemes available to the TUI. Each scheme
+// Package themes defines the shared colour schemes for the TUI and GUI. Each scheme
 // lives in its own file and is listed in All; renderers use semantic roles, so
 // adding a scheme never touches screen code.
 package themes

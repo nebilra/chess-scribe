@@ -14,8 +14,8 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/patrix/chess-scribe/internal/engine"
+	"github.com/patrix/chess-scribe/internal/themes"
 	"github.com/patrix/chess-scribe/internal/ui/gui"
-	"github.com/patrix/chess-scribe/internal/ui/tui/themes"
 )
 
 //go:embed all:frontend/dist

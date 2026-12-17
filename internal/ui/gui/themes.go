@@ -1,52 +1,18 @@
 package gui
 
 import (
-	"fmt"
-
 	"github.com/patrix/chess-scribe/internal/drill"
 	"github.com/patrix/chess-scribe/internal/session"
-	"github.com/patrix/chess-scribe/internal/ui/tui/themes"
+	"github.com/patrix/chess-scribe/internal/themes"
 )
 
-func hexColor(c themes.RGB) string {
-	return fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B)
-}
-
 func themeDTO(t themes.Theme) ThemeDTO {
-	dto := ThemeDTO{
+	return ThemeDTO{
 		ID:      t.ID,
 		Name:    t.Name,
 		Default: t.ID == themes.Default().ID,
-		Colors: map[string]string{
-			"background":      hexColor(t.Background),
-			"surface":         hexColor(t.Surface),
-			"surfaceAlt":      hexColor(t.SurfaceAlt),
-			"border":          hexColor(t.Border),
-			"borderStrong":    hexColor(t.BorderStrong),
-			"text":            hexColor(t.Text),
-			"dim":             hexColor(t.Dim),
-			"faint":           hexColor(t.Faint),
-			"accent":          hexColor(t.Accent),
-			"info":            hexColor(t.Info),
-			"green":           hexColor(t.Green),
-			"amber":           hexColor(t.Amber),
-			"red":             hexColor(t.Red),
-			"checkBackground": hexColor(t.CheckBackground),
-			"checkText":       hexColor(t.CheckText),
-			"boardLight":      hexColor(t.BoardLight),
-			"boardDark":       hexColor(t.BoardDark),
-			"lastMove":        hexColor(t.LastMove),
-			"checkTint":       hexColor(t.CheckTint),
-			"selectTint":      hexColor(t.SelectTint),
-			"whiteFill":       hexColor(t.WhiteFill),
-			"whiteShade":      hexColor(t.WhiteShade),
-			"whiteOutline":    hexColor(t.WhiteOutline),
-			"blackFill":       hexColor(t.BlackFill),
-			"blackShade":      hexColor(t.BlackShade),
-			"blackOutline":    hexColor(t.BlackOutline),
-		},
+		Colors:  themes.Colors(t),
 	}
-	return dto
 }
 
 func themeCatalog() []ThemeDTO {
@@ -70,6 +36,7 @@ func levelCatalog() []LevelDTO {
 func Bootstrap() Catalog {
 	return Catalog{
 		Themes:      themeCatalog(),
+		ThemeVars:   themes.CSSVars(),
 		Levels:      levelCatalog(),
 		DrillCounts: append([]int(nil), drill.Counts...),
 		AppName:     "chess-scribe",

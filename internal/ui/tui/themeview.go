@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/patrix/chess-scribe/internal/ui/tui/themes"
+	"github.com/patrix/chess-scribe/internal/themes"
 )
 
 const (

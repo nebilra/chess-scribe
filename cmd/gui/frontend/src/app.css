@@ -1,31 +1,6 @@
-:root {
-  --bg: #15191e;
-  --surface: #1c2229;
-  --surface-alt: #272f39;
-  --border: #384452;
-  --border-strong: #56687c;
-  --text: #e2e8ef;
-  --dim: #a6b2c0;
-  --faint: #748393;
-  --accent: #8caecc;
-  --info: #86b0d3;
-  --green: #8fbfa5;
-  --amber: #d2b282;
-  --red: #d58c8c;
-  --check-bg: #472a30;
-  --check-text: #f4dfe2;
-  --board-light: #becad6;
-  --board-dark: #7c8fa4;
-  --last-move: #dcbf86;
-  --check-tint: #cf5b62;
-  --select-tint: #6f9fc8;
-  --white-fill: #f3f6fa;
-  --white-shade: #c3ceda;
-  --white-outline: #222b36;
-  --black-fill: #232c37;
-  --black-shade: #637588;
-  --black-outline: #dde6ef;
+@import "./theme-defaults.css";
 
+:root {
   --font-body: "Inter", "Segoe UI", "DejaVu Sans", system-ui, -apple-system, sans-serif;
   --font-display: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", "DejaVu Serif", Georgia, serif;
   --font-mono: "JetBrains Mono", "SFMono-Regular", "Cascadia Code", "DejaVu Sans Mono", ui-monospace, monospace;

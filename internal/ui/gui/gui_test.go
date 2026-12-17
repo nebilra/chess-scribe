@@ -13,7 +13,7 @@ import (
 
 	"github.com/patrix/chess-scribe/internal/session"
 	"github.com/patrix/chess-scribe/internal/store"
-	"github.com/patrix/chess-scribe/internal/ui/tui/themes"
+	"github.com/patrix/chess-scribe/internal/themes"
 )
 
 type fakeEngine struct {

@@ -58,7 +58,7 @@
     const catalog = session.catalog;
     if (!catalog) return;
     const active = catalog.themes.find((theme) => theme.id === session.state?.themeId) ?? catalog.themes[0];
-    applyTheme(active);
+    applyTheme(active, catalog.themeVars);
   });
 
   function chipLabel(view: State): string {

@@ -6,7 +6,7 @@ import (
 
 	"github.com/corentings/chess/v2"
 
-	"github.com/patrix/chess-scribe/internal/ui/tui/themes"
+	"github.com/patrix/chess-scribe/internal/themes"
 )
 
 func preserveActiveTheme(t *testing.T) {

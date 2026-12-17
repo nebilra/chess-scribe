@@ -12,6 +12,7 @@ export interface LevelDTO {
 
 export interface Catalog {
   themes: ThemeDTO[];
+  themeVars: Record<string, string>;
   levels: LevelDTO[];
   drillCounts: number[];
   appName: string;

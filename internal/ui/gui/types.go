@@ -381,9 +381,10 @@ type LevelDTO struct {
 }
 
 type Catalog struct {
-	Themes      []ThemeDTO `json:"themes"`
-	Levels      []LevelDTO `json:"levels"`
-	DrillCounts []int      `json:"drillCounts"`
-	AppName     string     `json:"appName"`
-	Tagline     string     `json:"tagline"`
+	Themes      []ThemeDTO        `json:"themes"`
+	ThemeVars   map[string]string `json:"themeVars"`
+	Levels      []LevelDTO        `json:"levels"`
+	DrillCounts []int             `json:"drillCounts"`
+	AppName     string            `json:"appName"`
+	Tagline     string            `json:"tagline"`
 }

@@ -1,38 +1,9 @@
 import type { ThemeDTO } from "./types";
 
-const vars: Record<string, string> = {
-  background: "--bg",
-  surface: "--surface",
-  surfaceAlt: "--surface-alt",
-  border: "--border",
-  borderStrong: "--border-strong",
-  text: "--text",
-  dim: "--dim",
-  faint: "--faint",
-  accent: "--accent",
-  info: "--info",
-  green: "--green",
-  amber: "--amber",
-  red: "--red",
-  checkBackground: "--check-bg",
-  checkText: "--check-text",
-  boardLight: "--board-light",
-  boardDark: "--board-dark",
-  lastMove: "--last-move",
-  checkTint: "--check-tint",
-  selectTint: "--select-tint",
-  whiteFill: "--white-fill",
-  whiteShade: "--white-shade",
-  whiteOutline: "--white-outline",
-  blackFill: "--black-fill",
-  blackShade: "--black-shade",
-  blackOutline: "--black-outline",
-};
-
-export function applyTheme(theme: ThemeDTO | undefined) {
+export function applyTheme(theme: ThemeDTO | undefined, themeVars: Record<string, string>) {
   if (!theme) return;
   const root = document.documentElement;
-  for (const [key, cssVar] of Object.entries(vars)) {
+  for (const [key, cssVar] of Object.entries(themeVars)) {
     const value = theme.colors[key];
     if (value) root.style.setProperty(cssVar, value);
   }
