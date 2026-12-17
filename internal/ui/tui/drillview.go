@@ -8,7 +8,7 @@ import (
 
 	"github.com/patrix/chess-scribe/internal/drill"
 	"github.com/patrix/chess-scribe/internal/game"
-	"github.com/patrix/chess-scribe/internal/san"
+	"github.com/patrix/chess-scribe/internal/session"
 )
 
 type drillStats struct {
@@ -17,20 +17,6 @@ type drillStats struct {
 	corrected int
 	rejected  int
 	done      int
-}
-
-func (s *drillStats) add(outcome san.Outcome) {
-	switch outcome {
-	case san.Exact:
-		s.exact++
-	case san.Inexact:
-		s.inexact++
-	case san.Corrected:
-		s.corrected++
-	default:
-		s.rejected++
-	}
-	s.done++
 }
 
 type drillViewState struct {
@@ -157,7 +143,7 @@ func drawDrillPanel(c *canvas, l layout, v drillViewState) {
 	}
 	if v.buffer == "" {
 		c.textN(x, row, w, "› ", styleAccent)
-		c.textN(x+2, row, w-2, drillPlaceholder(v.drill), styleFaint)
+		c.textN(x+2, row, w-2, session.DrillPlaceholder(v.drill), styleFaint)
 		row++
 	} else {
 		c.textN(x, row, w, "› "+v.buffer, styleBold)
@@ -218,28 +204,4 @@ func drawDrillFooter(c *canvas, l layout, v drillViewState) {
 
 func kindLabel(kind drill.Kind) string {
 	return strings.ReplaceAll(string(kind), "_", " ")
-}
-
-func drillPlaceholder(d drill.Drill) string {
-	switch d.Kind {
-	case drill.Coordinate:
-		return "Type a square."
-	case drill.Reading:
-		return "Pick the piece, then its destination."
-	default:
-		return "Type the move."
-	}
-}
-
-func drillVerdict(d drill.Drill, result san.Result, outcome san.Outcome) (string, style) {
-	switch outcome {
-	case san.Exact:
-		return "✓ " + d.Target(), styleGreen
-	case san.Inexact:
-		return "✓ " + d.Target() + " — " + result.Explanation, styleAmber
-	case san.Corrected:
-		return "✓ " + d.Target() + " (corrected)", styleAmber
-	default:
-		return "✗ " + result.Explanation, styleRed
-	}
 }

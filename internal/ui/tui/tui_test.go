@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/patrix/chess-scribe/internal/san"
+	"github.com/patrix/chess-scribe/internal/session"
 )
 
 func TestAvailableFalseWithoutTerminal(t *testing.T) {
@@ -31,8 +32,8 @@ func TestVerdict(t *testing.T) {
 		{san.Result{Outcome: san.Rejected}, ""},
 	}
 	for _, tc := range tests {
-		if got := verdict(tc.res); got != tc.want {
-			t.Errorf("verdict(%+v) = %q, want %q", tc.res, got, tc.want)
+		if got := session.Verdict(tc.res); got != tc.want {
+			t.Errorf("session.Verdict(%+v) = %q, want %q", tc.res, got, tc.want)
 		}
 	}
 }

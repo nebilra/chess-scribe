@@ -41,6 +41,35 @@ type ErrorCase struct {
 	SAN string
 }
 
+// KindInfo is the display metadata for one drill type.
+type KindInfo struct {
+	Kind Kind
+	Name string
+	Desc string
+}
+
+// Kinds lists the drill types in menu order.
+var Kinds = []KindInfo{
+	{Transcribe, "Transcribe", "write the highlighted move"},
+	{Ambiguity, "Ambiguity", "choose the disambiguator"},
+	{Coordinate, "Coordinate", "name the highlighted square"},
+	{Reading, "Reading", "read SAN, play the move"},
+	{ErrorReplay, "Error replay", "retry your own mistakes"},
+}
+
+// Counts lists the allowed drill-set sizes.
+var Counts = []int{5, 10, 20, 30}
+
+// KindLabel returns the display name for a drill type.
+func KindLabel(kind Kind) string {
+	for _, item := range Kinds {
+		if item.Kind == kind {
+			return item.Name
+		}
+	}
+	return string(kind)
+}
+
 func ParseKind(s string) (Kind, bool) {
 	switch strings.ToLower(strings.TrimSpace(s)) {
 	case "transcribe":

@@ -129,13 +129,9 @@ func materialLabel(balance int) string {
 	}
 }
 
-func gameBoard(g *game.Game, flipped bool, gs *gameSession) BoardView {
-	marks := boardMarks{hintFrom: chess.NoSquare, hintTo: chess.NoSquare, mark: chess.NoSquare, selected: chess.NoSquare}
+func gameBoard(g *game.Game, flipped bool, hintFrom, hintTo chess.Square) BoardView {
+	marks := boardMarks{hintFrom: hintFrom, hintTo: hintTo, mark: chess.NoSquare, selected: chess.NoSquare}
 	marks.lastFrom, marks.lastTo = lastMoveSquares(g)
-	if gs != nil {
-		marks.hintFrom = gs.hintFrom
-		marks.hintTo = gs.hintTo
-	}
 	return buildBoard(g, flipped, marks)
 }
 

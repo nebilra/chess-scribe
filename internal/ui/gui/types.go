@@ -1,29 +1,15 @@
-// Package gui is the desktop application core. It mirrors the TUI's session
-// state and rules while exposing serialisable view snapshots instead of
-// terminal frames. Chess, notation, engine, drill, sprint, and storage logic
-// all live in the shared internal packages.
+// Package gui is the desktop application core. It drives the shared session
+// modules and exposes serialisable view snapshots instead of terminal frames.
+// Chess, notation, engine, drill, sprint, and storage logic live in the shared
+// internal packages.
 package gui
 
-import "time"
+import "github.com/patrix/chess-scribe/internal/session"
 
 const (
-	ModeFreePlay   = "free"
-	ModeScoreSheet = "score-sheet"
+	ModeFreePlay   = session.ModeFreePlay
+	ModeScoreSheet = session.ModeScoreSheet
 )
-
-func modeLabel(mode string) string {
-	if mode == ModeScoreSheet {
-		return "Score Sheet"
-	}
-	return "Free Play"
-}
-
-func modeVariant(mode string) string {
-	if mode == ModeScoreSheet {
-		return "score-sheet"
-	}
-	return "free"
-}
 
 const (
 	ScreenHome         = "home"
@@ -401,60 +387,4 @@ type Catalog struct {
 	DrillCounts []int      `json:"drillCounts"`
 	AppName     string     `json:"appName"`
 	Tagline     string     `json:"tagline"`
-}
-
-var notationTips = []string{
-	"Nbd2 names the file when both knights can reach d2.",
-	"A capture writes the origin file: exd5, never ed5.",
-	"Castling uses the letter O: O-O and O-O-O.",
-	"Promotion takes an equals sign: e8=Q, never e8Q.",
-	"Check is + and mate is #; neither changes the move.",
-	"! and ? are commentary, not part of the notation.",
-}
-
-func tipFor(t time.Time) string {
-	return notationTips[t.YearDay()%len(notationTips)]
-}
-
-func plural(n int, one, many string) string {
-	if n == 1 {
-		return one
-	}
-	return many
-}
-
-func colorName(color string) string {
-	if color == "black" {
-		return "Black"
-	}
-	return "White"
-}
-
-func levelBlurb(level int) string {
-	switch {
-	case level <= 1:
-		return "first steps"
-	case level == 2:
-		return "just learning"
-	case level == 3:
-		return "casual"
-	case level == 4:
-		return "club beginner"
-	case level == 5:
-		return "improving"
-	case level == 6:
-		return "steady club player"
-	case level == 7:
-		return "strong club player"
-	case level == 8:
-		return "tournament player"
-	case level == 9:
-		return "expert · about 1800"
-	case level == 10:
-		return "master · about 1900"
-	case level == 11:
-		return "strong master · 1950"
-	default:
-		return "maximum · 2000"
-	}
 }

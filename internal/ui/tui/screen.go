@@ -9,6 +9,7 @@ import (
 	"github.com/patrix/chess-scribe/internal/board"
 	"github.com/patrix/chess-scribe/internal/game"
 	"github.com/patrix/chess-scribe/internal/san"
+	"github.com/patrix/chess-scribe/internal/session"
 )
 
 const (
@@ -298,42 +299,15 @@ func (m GameMode) Label() string {
 	return "FREE PLAY"
 }
 
-type tally struct {
-	Accepted   int
-	Exact      int
-	Errors     int
-	Streak     int
-	BestStreak int
+// SessionMode returns the shared session mode name.
+func (m GameMode) SessionMode() string {
+	if m == ModeScoreSheet {
+		return session.ModeScoreSheet
+	}
+	return session.ModeFreePlay
 }
 
-// add mirrors the session summary: accepted means the move was played, exact
-// is its own count, and errors are every non-exact outcome including rejected
-// and declined submissions. Only consecutive exact moves build a streak.
-func (t *tally) add(res san.Result, declined bool) {
-	switch {
-	case declined || res.Outcome == san.Rejected:
-		t.Errors++
-		t.Streak = 0
-	case res.Outcome == san.Exact:
-		t.Accepted++
-		t.Exact++
-		t.Streak++
-		if t.Streak > t.BestStreak {
-			t.BestStreak = t.Streak
-		}
-	default:
-		t.Accepted++
-		t.Errors++
-		t.Streak = 0
-	}
-}
-
-func (t tally) ExactRate() float64 {
-	if t.Accepted == 0 {
-		return 0
-	}
-	return float64(t.Exact) / float64(t.Accepted)
-}
+type tally = session.Tally
 
 type pauseOption struct {
 	Label   string
@@ -779,7 +753,7 @@ func playStats(v viewState) string {
 		return fmt.Sprintf("strikes %d/%d · %s", v.strikes, v.maxStrikes, stats)
 	}
 	if v.stats.Errors > 0 {
-		stats += fmt.Sprintf(" · %d %s", v.stats.Errors, plural(v.stats.Errors, "error", "errors"))
+		stats += fmt.Sprintf(" · %d %s", v.stats.Errors, session.Plural(v.stats.Errors, "error", "errors"))
 	}
 	stats += fmt.Sprintf(" · streak %d", v.stats.Streak)
 	return stats
@@ -841,20 +815,6 @@ func wrapText(text string, width int) []string {
 	return clipped
 }
 
-func plural(n int, one, many string) string {
-	if n == 1 {
-		return one
-	}
-	return many
-}
-
 func verdictStyle(res san.Result) style {
-	switch res.Outcome {
-	case san.Exact:
-		return styleGreen
-	case san.Inexact, san.Corrected:
-		return styleAmber
-	default:
-		return styleRed
-	}
+	return styleFromSession(session.VerdictStyle(res))
 }

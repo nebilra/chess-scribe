@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"github.com/patrix/chess-scribe/internal/session"
 	"io"
 	"sort"
 
@@ -78,7 +79,7 @@ func renderDrillSummary(width, height int, attempts []DrillAttempt) string {
 		c.textN(2, row, width-4, text, s)
 		row++
 	}
-	line(fmt.Sprintf("%d %s · %.0f%% exact", len(attempts), plural(len(attempts), "drill", "drills"), exactRate), styleBold)
+	line(fmt.Sprintf("%d %s · %.0f%% exact", len(attempts), session.Plural(len(attempts), "drill", "drills"), exactRate), styleBold)
 	line(fmt.Sprintf("exact %d · inexact %d · corrected %d · rejected %d",
 		counts[san.Exact], counts[san.Inexact], counts[san.Corrected], counts[san.Rejected]), styleNone)
 	line(fmt.Sprintf("median %.1fs", float64(median)/1000), styleDim)

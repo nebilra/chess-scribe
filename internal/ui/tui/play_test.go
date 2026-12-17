@@ -11,6 +11,7 @@ import (
 
 	"github.com/patrix/chess-scribe/internal/game"
 	"github.com/patrix/chess-scribe/internal/san"
+	"github.com/patrix/chess-scribe/internal/session"
 )
 
 func playTestSession(t *testing.T) (*Session, chan Key, *bytes.Buffer) {
@@ -161,8 +162,8 @@ func TestNeedsSuffixGrace(t *testing.T) {
 		{san.Result{Outcome: san.Inexact, CanonicalSAN: "e4"}, "e2e4", false},
 	}
 	for _, tc := range tests {
-		if got := needsSuffixGrace(tc.result, tc.buffer); got != tc.want {
-			t.Errorf("needsSuffixGrace(%q, %q) = %v, want %v", tc.result.CanonicalSAN, tc.buffer, got, tc.want)
+		if got := session.NeedsSuffixGrace(tc.result, tc.buffer); got != tc.want {
+			t.Errorf("session.NeedsSuffixGrace(%q, %q) = %v, want %v", tc.result.CanonicalSAN, tc.buffer, got, tc.want)
 		}
 	}
 }

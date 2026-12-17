@@ -10,6 +10,7 @@ import (
 	"github.com/patrix/chess-scribe/internal/drill"
 	"github.com/patrix/chess-scribe/internal/game"
 	"github.com/patrix/chess-scribe/internal/san"
+	"github.com/patrix/chess-scribe/internal/session"
 )
 
 func sampleDrill(t *testing.T, kind drill.Kind) drill.Drill {
@@ -109,21 +110,21 @@ func TestDrillReady(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if drillReady(d, g, "") {
+	if session.DrillReady(d, g, "") {
 		t.Error("empty move answer is ready")
 	}
-	if drillReady(d, g, "e") {
+	if session.DrillReady(d, g, "e") {
 		t.Error("partial move answer is ready")
 	}
-	if !drillReady(d, g, "e4") {
+	if !session.DrillReady(d, g, "e4") {
 		t.Error("complete move answer is not ready")
 	}
 
 	coord := drill.Drill{Kind: drill.Coordinate, Square: chess.SquareFromString("e4")}
-	if drillReady(coord, g, "e") {
+	if session.DrillReady(coord, g, "e") {
 		t.Error("one-character coordinate is ready")
 	}
-	if !drillReady(coord, g, "E4") {
+	if !session.DrillReady(coord, g, "E4") {
 		t.Error("two-character coordinate is not ready")
 	}
 }
@@ -189,9 +190,9 @@ func TestDrillVerdict(t *testing.T) {
 		{san.Rejected, "nope", "✗ nope"},
 	}
 	for _, tc := range tests {
-		text, _ := drillVerdict(d, san.Result{Outcome: tc.outcome, Explanation: tc.explanation}, tc.outcome)
+		text, _ := session.DrillVerdict(d, san.Result{Outcome: tc.outcome, Explanation: tc.explanation}, tc.outcome)
 		if text != tc.want {
-			t.Errorf("drillVerdict(%s) = %q, want %q", tc.outcome, text, tc.want)
+			t.Errorf("session.DrillVerdict(%s) = %q, want %q", tc.outcome, text, tc.want)
 		}
 	}
 }

@@ -15,9 +15,9 @@ import (
 
 	"github.com/patrix/chess-scribe/internal/board"
 	"github.com/patrix/chess-scribe/internal/drill"
-	"github.com/patrix/chess-scribe/internal/hint"
 	"github.com/patrix/chess-scribe/internal/progress"
 	"github.com/patrix/chess-scribe/internal/san"
+	"github.com/patrix/chess-scribe/internal/session"
 	"github.com/patrix/chess-scribe/internal/store"
 	"github.com/patrix/chess-scribe/internal/ui/tui"
 )
@@ -128,19 +128,8 @@ func runDrill(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	exitCode := 0
 	if !*lineFlag && tui.Available(stdin, stdout) {
 		in, _ := stdin.(*os.File)
-		recorded, code, err := tui.Drill(drills, in, stdout, *noPixel, func(a tui.DrillAttempt) error {
-			return st.Record(sessionID, store.Submission{
-				Ply:          a.Ply,
-				FENBefore:    a.FEN,
-				Typed:        a.Typed,
-				Normalized:   a.Normalized,
-				ResolvedUCI:  a.ResolvedUCI,
-				CanonicalSAN: a.CanonicalSAN,
-				Outcome:      a.Outcome,
-				ErrorClass:   a.Class,
-				MSTotal:      a.MS,
-				HintLevel:    a.HintLevel,
-			})
+		recorded, code, err := tui.Drill(drills, in, stdout, *noPixel, func(sub store.Submission) error {
+			return st.Record(sessionID, sub)
 		})
 		if err != nil {
 			fmt.Fprintf(stderr, "tui: %v\n", err)
@@ -167,22 +156,34 @@ func runDrill(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 func runDrillLine(drills []drill.Drill, sessionID int64, st *store.Store, scanner *bufio.Scanner, stdout, stderr io.Writer) ([]attempt, int) {
 	attempts := make([]attempt, 0, len(drills))
 	exitCode := 0
-	for index, d := range drills {
-		if err := printDrill(stdout, d, index+1, len(drills)); err != nil {
+	shared, err := session.NewDrill(session.DrillConfig{
+		Drills: drills,
+		Record: func(sub store.Submission) error {
+			err := st.Record(sessionID, sub)
+			if err != nil {
+				fmt.Fprintf(stderr, "log: %v\n", err)
+			}
+			return err
+		},
+	})
+	if err != nil {
+		fmt.Fprintf(stderr, "drill: %v\n", err)
+		return attempts, 1
+	}
+	for {
+		state := shared.State()
+		if err := printDrill(stdout, state.Current, state.Index+1, state.Total); err != nil {
 			fmt.Fprintf(stderr, "drill: %v\n", err)
 			exitCode = 1
 			break
 		}
-
 		var raw string
-		var ms int
-		hintLevel := 0
 		quit := false
 		for {
 			fmt.Fprint(stdout, "> ")
-			start := time.Now()
 			if !scanner.Scan() {
 				fmt.Fprintln(stdout)
+				quit = true
 				break
 			}
 			raw = strings.TrimSuffix(scanner.Text(), "\r")
@@ -193,80 +194,58 @@ func runDrillLine(drills []drill.Drill, sessionID int64, st *store.Store, scanne
 				continue
 			case "q", "quit":
 				quit = true
-				break
 			case "?":
-				if hintLevel >= hint.Levels {
-					fmt.Fprintln(stdout, "No more hints.")
-					continue
-				}
-				hintLevel++
-				if text, ok := d.Hint(hintLevel); ok {
+				shared.Hint()
+				if text := shared.State().HintText; text != "" {
 					fmt.Fprintln(stdout, text)
 				}
 				continue
 			case "help":
-				if d.Kind == drill.Reading {
+				if state.Current.Kind == drill.Reading {
 					fmt.Fprintln(stdout, "Type the from and to squares (for example g1f3). q quits, ? hints, help shows this.")
 				} else {
 					fmt.Fprintln(stdout, "Type the move or square. q quits, ? hints, help shows this.")
 				}
 				continue
 			}
-			ms = int(time.Since(start).Milliseconds())
 			break
 		}
-		if quit || raw == "" {
+		if quit {
 			break
 		}
 
-		result := d.Grade(raw)
-		outcome := result.Outcome
-		class := result.Class
-		if outcome == san.Rejected && class == "" {
-			class = san.Unknown
-		}
-
-		if outcome == san.Corrected {
-			fmt.Fprintf(stdout, "Did you mean %s? [y/N] ", d.SAN)
+		shared.Input(raw)
+		shared.Submit()
+		state = shared.State()
+		if state.Pending {
+			prompt := strings.Replace(state.Message, "[y/n]", "[y/N]", 1) + " "
+			fmt.Fprint(stdout, prompt)
 			if !scanner.Scan() {
 				fmt.Fprintln(stdout)
 				break
 			}
 			answer := strings.ToLower(strings.TrimSpace(scanner.Text()))
-			if answer != "y" && answer != "yes" {
-				outcome = san.Rejected
-				class = san.FuzzyTypo
-				result = san.Result{
-					Outcome:     san.Rejected,
-					Class:       san.FuzzyTypo,
-					Suggestion:  d.SAN,
-					Explanation: "You declined the correction; the move is " + d.SAN + ".",
-				}
-			}
+			shared.PendingAnswer(answer == "y" || answer == "yes")
+			state = shared.State()
 		}
-
-		resolved, canonical := "", ""
-		if outcome != san.Rejected || d.Kind == drill.Reading {
-			resolved = d.UCI
-			canonical = d.SAN
+		if msg := state.Message; msg != "" {
+			fmt.Fprintln(stdout, msg)
 		}
-		if err := st.Record(sessionID, store.Submission{
-			Ply:          index + 1,
-			FENBefore:    d.FEN,
-			Typed:        raw,
-			Normalized:   d.NormalizeAnswer(raw),
-			ResolvedUCI:  resolved,
-			CanonicalSAN: canonical,
-			Outcome:      outcome,
-			ErrorClass:   class,
-			MSTotal:      ms,
-			HintLevel:    hintLevel,
-		}); err != nil {
-			fmt.Fprintf(stderr, "log: %v\n", err)
+		finished, nextErr := shared.ReviewNext()
+		if nextErr != nil {
+			fmt.Fprintf(stderr, "drill: %v\n", nextErr)
 			exitCode = 1
+			break
 		}
-		attempts = append(attempts, attempt{outcome: outcome, class: class, ms: ms})
-		printDrillVerdict(stdout, d, result, outcome)
+		if finished {
+			break
+		}
+	}
+	if shared.RecordError() != nil {
+		exitCode = 1
+	}
+	for _, a := range shared.Attempts() {
+		attempts = append(attempts, attempt{outcome: a.Outcome, class: a.Class, ms: a.MS})
 	}
 	return attempts, exitCode
 }

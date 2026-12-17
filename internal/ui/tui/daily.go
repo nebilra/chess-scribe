@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"github.com/patrix/chess-scribe/internal/session"
 	"io"
 	"strconv"
 	"time"
@@ -215,7 +216,7 @@ func dailyIntroCanvas(width, height int, opts DailyOptions) *canvas {
 	} else {
 		c.textN(right+2, topY+2, boxW-4, "unplayed", styleAccent)
 	}
-	c.textN(right+2, topY+3, boxW-4, fmt.Sprintf("streak %d %s", opts.Streak, plural(opts.Streak, "day", "days")), styleDim)
+	c.textN(right+2, topY+3, boxW-4, fmt.Sprintf("streak %d %s", opts.Streak, session.Plural(opts.Streak, "day", "days")), styleDim)
 	c.textN(right+2, topY+4, boxW-4, "best "+formatInt(opts.Best), styleFaint)
 	c.background(activeTheme.Background)
 
@@ -252,7 +253,7 @@ func renderDailyResult(width, height int, date time.Time, outcome sprintOutcome,
 	drawWordmark(c, 3, 2, scoreText, scale, styleHeader)
 	scoreY := 2 + 5*scale
 	c.text(3, scoreY+1, "score", styleFaint)
-	c.text(3, scoreY+3, fmt.Sprintf("%d exact · %d %s", score.Exact, score.Misses, plural(score.Misses, "miss", "misses")), styleNone)
+	c.text(3, scoreY+3, fmt.Sprintf("%d exact · %d %s", score.Exact, score.Misses, session.Plural(score.Misses, "miss", "misses")), styleNone)
 	c.text(3, scoreY+4, fmt.Sprintf("best streak %d · %s", score.BestStreak, sprintClock(score.Duration)), styleDim)
 	drawSprintMisses(c, 3, scoreY+7, width/2-5, outcome.misses)
 
@@ -265,7 +266,7 @@ func renderDailyResult(width, height int, date time.Time, outcome sprintOutcome,
 	c.box(right, 2, boxW, 8, styleLine)
 	c.background(activeTheme.Surface)
 	c.text(right+2, 2, " DAILY ", styleHeader)
-	c.textN(right+2, 4, boxW-4, fmt.Sprintf("streak %d %s", summary.Streak, plural(summary.Streak, "day", "days")), styleBold)
+	c.textN(right+2, 4, boxW-4, fmt.Sprintf("streak %d %s", summary.Streak, session.Plural(summary.Streak, "day", "days")), styleBold)
 	c.textN(right+2, 5, boxW-4, "best "+formatInt(summary.Best), styleDim)
 	if saved {
 		c.textN(right+2, 7, boxW-4, "Saved to today's sheet.", styleGreen)

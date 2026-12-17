@@ -8,6 +8,7 @@ import (
 
 	"github.com/patrix/chess-scribe/internal/board"
 	"github.com/patrix/chess-scribe/internal/game"
+	"github.com/patrix/chess-scribe/internal/session"
 )
 
 type boardState struct {
@@ -188,7 +189,7 @@ func drawPlayerStrip(c *canvas, f boardFrame, y int, color chess.Color, v viewSt
 	}
 	c.text(x, y, dot, s)
 	x += 2
-	name := colorLabel(color)
+	name := session.ColorName(color)
 	c.text(x, y, name, s)
 	if active {
 	}

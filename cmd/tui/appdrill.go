@@ -54,19 +54,8 @@ func runDrillApp(session *tui.Session, st *store.Store, opts appOptions, presele
 	if err != nil {
 		return err
 	}
-	attempts, _, runErr := tui.DrillScreen(session, drills, opts.noPixel, func(a tui.DrillAttempt) error {
-		return st.Record(sessionID, store.Submission{
-			Ply:          a.Ply,
-			FENBefore:    a.FEN,
-			Typed:        a.Typed,
-			Normalized:   a.Normalized,
-			ResolvedUCI:  a.ResolvedUCI,
-			CanonicalSAN: a.CanonicalSAN,
-			Outcome:      a.Outcome,
-			ErrorClass:   a.Class,
-			MSTotal:      a.MS,
-			HintLevel:    a.HintLevel,
-		})
+	attempts, _, runErr := tui.DrillScreen(session, drills, opts.noPixel, func(sub store.Submission) error {
+		return st.Record(sessionID, sub)
 	})
 	if err := st.EndSession(sessionID, ""); err != nil && runErr == nil {
 		runErr = err

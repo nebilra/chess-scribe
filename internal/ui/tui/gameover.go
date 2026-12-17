@@ -8,6 +8,7 @@ import (
 	"github.com/corentings/chess/v2"
 
 	"github.com/patrix/chess-scribe/internal/game"
+	"github.com/patrix/chess-scribe/internal/session"
 )
 
 type GameOverAction int
@@ -356,7 +357,7 @@ func resultStats(opts GameOverOptions) string {
 		stats += fmt.Sprintf(" · best streak %d", opts.Stats.BestStreak)
 	}
 	if opts.Stats.Hints > 0 {
-		stats += fmt.Sprintf(" · %d %s", opts.Stats.Hints, plural(opts.Stats.Hints, "hint", "hints"))
+		stats += fmt.Sprintf(" · %d %s", opts.Stats.Hints, session.Plural(opts.Stats.Hints, "hint", "hints"))
 	}
 	return stats
 }
@@ -374,16 +375,13 @@ type groupedMistake struct {
 }
 
 func groupMistakes(mistakes []Mistake) []groupedMistake {
-	var grouped []groupedMistake
-	index := make(map[string]int)
-	for _, mistake := range mistakes {
-		key := mistake.Typed + "\x00" + mistake.Correct
-		if i, ok := index[key]; ok {
-			grouped[i].Count++
-			continue
-		}
-		index[key] = len(grouped)
-		grouped = append(grouped, groupedMistake{Mistake: mistake, Count: 1})
+	shared := session.GroupMistakes(mistakes)
+	grouped := make([]groupedMistake, 0, len(shared))
+	for _, item := range shared {
+		grouped = append(grouped, groupedMistake{
+			Mistake: Mistake{Typed: item.Typed, Correct: item.Correct, Note: item.Note},
+			Count:   item.Count,
+		})
 	}
 	return grouped
 }

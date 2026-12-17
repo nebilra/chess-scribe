@@ -12,20 +12,6 @@ type DrillSetupOptions struct {
 	PreselectErrorReplay bool
 }
 
-var drillKinds = []struct {
-	kind drill.Kind
-	name string
-	desc string
-}{
-	{drill.Transcribe, "Transcribe", "write the highlighted move"},
-	{drill.Ambiguity, "Ambiguity", "choose the disambiguator"},
-	{drill.Coordinate, "Coordinate", "name the highlighted square"},
-	{drill.Reading, "Reading", "read SAN, play the move"},
-	{drill.ErrorReplay, "Error replay", "retry your own mistakes"},
-}
-
-var drillCounts = []int{5, 10, 20, 30}
-
 // DrillSetup chooses a drill type and count.
 func DrillSetup(session *Session, opts DrillSetupOptions) (drill.Kind, int, bool, error) {
 	if session == nil {
@@ -33,8 +19,8 @@ func DrillSetup(session *Session, opts DrillSetupOptions) (drill.Kind, int, bool
 	}
 	kindIndex := 0
 	if opts.PreselectErrorReplay && opts.ErrorReplayAvailable {
-		for i, kind := range drillKinds {
-			if kind.kind == drill.ErrorReplay {
+		for i, kind := range drill.Kinds {
+			if kind.Kind == drill.ErrorReplay {
 				kindIndex = i
 				break
 			}
@@ -49,9 +35,9 @@ func DrillSetup(session *Session, opts DrillSetupOptions) (drill.Kind, int, bool
 	}
 	change := func(delta int) {
 		if row == 0 {
-			kindIndex = (kindIndex + delta + len(drillKinds)) % len(drillKinds)
+			kindIndex = (kindIndex + delta + len(drill.Kinds)) % len(drill.Kinds)
 		} else {
-			countIndex = (countIndex + delta + len(drillCounts)) % len(drillCounts)
+			countIndex = (countIndex + delta + len(drill.Counts)) % len(drill.Counts)
 		}
 		message = ""
 		render()
@@ -93,13 +79,13 @@ func DrillSetup(session *Session, opts DrillSetupOptions) (drill.Kind, int, bool
 					render()
 					continue
 				}
-				kind := drillKinds[kindIndex].kind
+				kind := drill.Kinds[kindIndex].Kind
 				if kind == drill.ErrorReplay && !opts.ErrorReplayAvailable {
 					message = "No replayable errors yet. Play a game first."
 					render()
 					continue
 				}
-				return kind, drillCounts[countIndex], true, nil
+				return kind, drill.Counts[countIndex], true, nil
 			case KeyRune:
 				switch key.Rune {
 				case 'j', 'J':
@@ -152,9 +138,9 @@ func renderDrillSetup(width, height int, kindIndex, countIndex, row int, opts Dr
 	c.background(activeTheme.Surface)
 	c.text(x+2, y, " DRILL SET ", styleHeader)
 
-	selected := drillKinds[kindIndex]
-	drawSettingRow(c, x+2, y+2, cardW-4, "Type", "‹ "+selected.name+" ›", selected.desc, row == 0)
-	drawSettingRow(c, x+2, y+4, cardW-4, "Count", fmt.Sprintf("‹ %d ›", drillCounts[countIndex]), "5, 10, 20 or 30", row == 1)
+	selected := drill.Kinds[kindIndex]
+	drawSettingRow(c, x+2, y+2, cardW-4, "Type", "‹ "+selected.Name+" ›", selected.Desc, row == 0)
+	drawSettingRow(c, x+2, y+4, cardW-4, "Count", fmt.Sprintf("‹ %d ›", drill.Counts[countIndex]), "5, 10, 20 or 30", row == 1)
 
 	if !opts.ErrorReplayAvailable {
 		c.textN(x+3, y+7, cardW-6, "Error replay needs at least one logged mistake.", styleFaint)

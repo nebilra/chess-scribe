@@ -3,6 +3,8 @@ package gui
 import (
 	"fmt"
 
+	"github.com/patrix/chess-scribe/internal/drill"
+	"github.com/patrix/chess-scribe/internal/session"
 	"github.com/patrix/chess-scribe/internal/ui/tui/themes"
 )
 
@@ -59,7 +61,7 @@ func themeCatalog() []ThemeDTO {
 func levelCatalog() []LevelDTO {
 	levels := make([]LevelDTO, 0, 12)
 	for level := 1; level <= 12; level++ {
-		levels = append(levels, LevelDTO{Level: level, Blurb: levelBlurb(level)})
+		levels = append(levels, LevelDTO{Level: level, Blurb: session.LevelBlurb(level)})
 	}
 	return levels
 }
@@ -69,7 +71,7 @@ func Bootstrap() Catalog {
 	return Catalog{
 		Themes:      themeCatalog(),
 		Levels:      levelCatalog(),
-		DrillCounts: append([]int(nil), drillCounts...),
+		DrillCounts: append([]int(nil), drill.Counts...),
 		AppName:     "chess-scribe",
 		Tagline:     "type the moves. learn the notation.",
 	}

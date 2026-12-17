@@ -1,18 +1,11 @@
 package tui
 
 import (
-	"errors"
 	"fmt"
 	"io"
-	"math/rand"
-	"strings"
 	"time"
 
-	"github.com/corentings/chess/v2"
-
-	"github.com/patrix/chess-scribe/internal/complete"
-	"github.com/patrix/chess-scribe/internal/game"
-	"github.com/patrix/chess-scribe/internal/san"
+	"github.com/patrix/chess-scribe/internal/session"
 	"github.com/patrix/chess-scribe/internal/sprint"
 )
 
@@ -170,157 +163,84 @@ type sprintOutcome struct {
 	quit    bool
 }
 
-func runSprint(session *Session, duration time.Duration, pixel bool, seed int64, title string) (sprintOutcome, error) {
-	if seed == 0 {
-		seed = time.Now().UnixNano()
-	}
-	bank, err := sprint.NewBank(rand.New(rand.NewSource(seed)), sprint.DefaultSize)
+func runSprint(screen *Session, duration time.Duration, pixel bool, seed int64, title string) (sprintOutcome, error) {
+	run, err := session.NewRun(session.RunConfig{
+		Title:    title,
+		Duration: duration,
+		Seed:     seed,
+	})
 	if err != nil {
 		return sprintOutcome{}, err
 	}
+	settle := NewSettleTimer(0)
+	var settleGen uint64
+	keyCh := screen.Keys()
 
-	stage := sprint.Quiet
-	stageExact := 0
-	problem, board, move, err := nextProblem(bank, stage)
-	if err != nil {
-		return sprintOutcome{}, err
+	syncSettle := func() {
+		state := run.State()
+		if !state.Settle.Active {
+			settle.Stop()
+			settleGen = 0
+			return
+		}
+		if settleGen == state.Settle.Gen {
+			return
+		}
+		settle.Stop()
+		settleGen = state.Settle.Gen
+		delay := time.Until(state.Settle.At)
+		if delay < 0 {
+			delay = 0
+		}
+		settle.ResetAfter(delay)
 	}
-
-	buffer := ""
-	suffixGrace := false
-	feedback := ""
-	feedbackStyle := styleNone
-	var feedbackUntil time.Time
-	score := 0
-	streak, bestStreak := 0, 0
-	exact, misses := 0, 0
-	var missesLog []sprintMiss
-	running := false
-	var started, deadline time.Time
-	confirmQuit := false
-
-	settle := NewSettleTimer(complete.SettleDelay)
-	ticker := time.NewTicker(200 * time.Millisecond)
-	defer ticker.Stop()
 
 	finish := func() sprintOutcome {
-		return sprintOutcome{
-			score: sprint.Score{
-				Score:      score,
-				Exact:      exact,
-				Misses:     misses,
-				BestStreak: bestStreak,
-				Duration:   duration,
-				At:         started,
-			},
-			misses: missesLog,
+		state := run.State()
+		misses := make([]sprintMiss, 0, len(state.MissesLog))
+		for _, miss := range state.MissesLog {
+			misses = append(misses, sprintMiss{Typed: miss.Typed, Correct: miss.Correct})
 		}
+		return sprintOutcome{score: run.Score(), misses: misses}
 	}
 
 	render := func() {
-		remaining := duration
-		if running {
-			remaining = deadline.Sub(time.Now())
-		}
-		width, height := session.Size()
-		_, _ = io.WriteString(session.output, renderSprintView(sprintViewState{
+		state := run.State()
+		width, height := screen.Size()
+		_, _ = io.WriteString(screen.output, renderSprintView(sprintViewState{
 			width:         width,
 			height:        height,
-			title:         title,
-			game:          board,
-			move:          move,
+			title:         state.Title,
+			game:          state.Game,
+			move:          state.Move,
 			pixel:         pixel,
-			buffer:        buffer,
-			score:         score,
-			streak:        streak,
-			bestStreak:    bestStreak,
-			exact:         exact,
-			misses:        misses,
-			stage:         stage,
-			remaining:     remaining,
-			running:       running,
-			feedback:      feedback,
-			feedbackStyle: feedbackStyle,
-			confirm:       confirmQuit,
+			buffer:        state.Buffer,
+			score:         state.Score,
+			streak:        state.Streak,
+			bestStreak:    state.BestStreak,
+			exact:         state.Exact,
+			misses:        state.Misses,
+			stage:         state.Stage,
+			remaining:     state.Remaining,
+			running:       state.Running,
+			feedback:      state.Feedback,
+			feedbackStyle: styleFromSession(state.FeedbackStyle),
+			confirm:       state.ConfirmQuit,
 		}))
 	}
 
-	loadNext := func() {
-		next, nextBoard, nextMove, err := nextProblem(bank, stage)
-		if err != nil {
-			return
-		}
-		problem, board, move = next, nextBoard, nextMove
-		buffer = ""
-		suffixGrace = false
-		feedback = ""
-		feedbackStyle = styleNone
-		feedbackUntil = time.Time{}
-		settle.Stop()
-	}
-
-	submit := func(manual bool) {
-		settle.Stop()
-		if buffer == "" || !running {
-			return
-		}
-		if !manual && !suffixGrace && sprintNeedsSuffixGrace(problem, buffer) {
-			suffixGrace = true
-			settle.ResetAfter(400 * time.Millisecond)
-			return
-		}
-		suffixGrace = false
-		result, isExact := problem.Grade(buffer)
-		now := time.Now()
-		if isExact {
-			points := sprint.Points(streak)
-			score += points
-			streak++
-			if streak > bestStreak {
-				bestStreak = streak
-			}
-			exact++
-			stageExact++
-			feedback = fmt.Sprintf("✓ %s  +%d", problem.SAN, points)
-			feedbackStyle = styleGreen
-			feedbackUntil = now.Add(350 * time.Millisecond)
-			if stageExact >= 4 && stage < sprint.Mixed {
-				stage++
-				stageExact = 0
-			}
-		} else {
-			score = sprint.MissPenalty(score)
-			streak = 0
-			misses++
-			stageExact = 0
-			if stage > sprint.Quiet {
-				stage--
-			}
-			correct := problem.SAN
-			if result.Suggestion != "" {
-				correct = result.Suggestion
-			}
-			feedback = fmt.Sprintf("✗ %s → %s", buffer, correct)
-			feedbackStyle = styleRed
-			feedbackUntil = now.Add(900 * time.Millisecond)
-			missesLog = append(missesLog, sprintMiss{Typed: buffer, Correct: correct})
-		}
-		buffer = ""
-		if !deadline.IsZero() && !now.Before(deadline) {
-			return
-		}
-	}
-
 	handleKey := func(key Key) (done, quitApp bool) {
-		if confirmQuit {
+		state := run.State()
+		if state.ConfirmQuit {
 			if key.Code == KeyCtrlC || key.Code == KeyCtrlD {
 				return true, true
 			}
 			switch {
 			case key.Code == KeyRune && (key.Rune == 'y' || key.Rune == 'Y'):
+				run.ConfirmQuit(true)
 				return true, false
 			case key.Code == KeyEsc || (key.Code == KeyRune && (key.Rune == 'n' || key.Rune == 'N')):
-				confirmQuit = false
+				run.ConfirmQuit(false)
 			}
 			return false, false
 		}
@@ -328,41 +248,28 @@ func runSprint(session *Session, duration time.Duration, pixel bool, seed int64,
 		case KeyCtrlC, KeyCtrlD:
 			return true, true
 		case KeyEsc:
-			if running {
-				confirmQuit = true
-				return false, false
+			run.Esc()
+			if run.State().Aborted {
+				return true, false
 			}
-			return true, false
-		}
-		if !feedbackUntil.IsZero() && !time.Now().Before(feedbackUntil) {
-			loadNext()
-		}
-		if !feedbackUntil.IsZero() && time.Now().Before(feedbackUntil) {
 			return false, false
-		}
-		if !running {
-			if key.Code != KeyRune || key.Rune < 32 || key.Rune > 126 {
-				return false, false
-			}
-			started = time.Now()
-			deadline = started.Add(duration)
-			running = true
-		}
-		switch key.Code {
 		case KeyEnter:
-			submit(true)
+			run.Submit()
+			if run.State().Finished {
+				return true, false
+			}
 			return false, false
 		case KeyBackspace:
-			if len(buffer) > 0 {
-				buffer = buffer[:len(buffer)-1]
-				suffixGrace = false
-				settle.Stop()
+			state = run.State()
+			if len(state.Buffer) > 0 {
+				run.Input(state.Buffer[:len(state.Buffer)-1])
+			}
+			if run.State().Finished {
+				return true, false
 			}
 			return false, false
 		case KeyCtrlU:
-			buffer = ""
-			suffixGrace = false
-			settle.Stop()
+			run.Input("")
 			return false, false
 		case KeyRune:
 		default:
@@ -371,18 +278,22 @@ func runSprint(session *Session, duration time.Duration, pixel bool, seed int64,
 		if key.Rune < 32 || key.Rune > 126 {
 			return false, false
 		}
-		buffer += string(key.Rune)
-		suffixGrace = false
-		if complete.Analyze(board.Position(), buffer).Status == complete.Complete {
-			settle.Reset()
+		state = run.State()
+		run.Input(state.Buffer + string(key.Rune))
+		if run.State().Finished {
+			return true, false
 		}
 		return false, false
 	}
 
+	syncSettle()
 	render()
+	ticker := time.NewTicker(200 * time.Millisecond)
+	defer ticker.Stop()
 	for {
+		renderAfter := false
 		select {
-		case key, ok := <-session.Keys():
+		case key, ok := <-keyCh:
 			if !ok {
 				return sprintOutcome{quit: true}, nil
 			}
@@ -392,64 +303,33 @@ func runSprint(session *Session, duration time.Duration, pixel bool, seed int64,
 					return sprintOutcome{quit: true}, nil
 				}
 				outcome := finish()
-				outcome.aborted = true
+				outcome.aborted = run.State().Aborted
 				return outcome, nil
 			}
-			if running && !time.Now().Before(deadline) {
-				return finish(), nil
-			}
-			render()
+			syncSettle()
+			renderAfter = true
 		case <-settle.C():
-			submit(false)
-			if running && !time.Now().Before(deadline) {
+			run.Settle(settleGen)
+			if run.State().Finished {
 				return finish(), nil
 			}
+			syncSettle()
+			renderAfter = true
+		case <-ticker.C:
+			if run.Tick() {
+				if run.State().Finished {
+					return finish(), nil
+				}
+				syncSettle()
+				renderAfter = true
+			}
+		case <-screen.Resizes():
+			renderAfter = true
+		}
+		if renderAfter {
 			render()
-		case now := <-ticker.C:
-			if running && !now.Before(deadline) {
-				return finish(), nil
-			}
-			if running && !feedbackUntil.IsZero() && !now.Before(feedbackUntil) {
-				loadNext()
-			}
-			if running || confirmQuit {
-				render()
-			}
-		case <-session.Resizes():
-			render()
 		}
 	}
-}
-
-// sprintNeedsSuffixGrace holds an automatic submission when the answer is the
-// target move without its check or mate suffix. Sprint has no correction
-// prompts, so a premature submit would otherwise be a guaranteed miss.
-func sprintNeedsSuffixGrace(problem sprint.Problem, buffer string) bool {
-	typed := san.Normalize(buffer)
-	if typed == "" || !strings.HasPrefix(problem.SAN, typed) {
-		return false
-	}
-	rest := strings.TrimPrefix(problem.SAN, typed)
-	return rest == "+" || rest == "#"
-}
-
-func nextProblem(bank *sprint.Bank, stage sprint.Stage) (sprint.Problem, *game.Game, *chess.Move, error) {
-	for attempts := 0; attempts < 5; attempts++ {
-		problem, err := bank.Next(stage)
-		if err != nil {
-			return sprint.Problem{}, nil, nil, err
-		}
-		board, err := game.New(problem.FEN)
-		if err != nil {
-			continue
-		}
-		move, err := problem.Move()
-		if err != nil {
-			continue
-		}
-		return problem, board, move, nil
-	}
-	return sprint.Problem{}, nil, nil, errors.New("sprint: no usable problem")
 }
 
 func sprintResult(session *Session, outcome sprintOutcome, top []SprintScore, newBest bool, note string) (SprintAction, error) {

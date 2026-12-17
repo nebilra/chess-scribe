@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"github.com/patrix/chess-scribe/internal/session"
 	"strings"
 	"time"
 
@@ -59,7 +60,7 @@ func renderSprintView(v sprintViewState) string {
 	drawHeader(c, l, title, fmt.Sprintf("%s · %s", sprintClock(v.remaining), v.stage.Label()), "60 seconds", styleFaint)
 	drawBoard(c, l, viewState{game: v.game, pixel: v.pixel}, state)
 	drawSprintPanel(c, l, v)
-	stats := fmt.Sprintf("%s points · %d exact · %d %s", formatInt(v.score), v.exact, v.misses, plural(v.misses, "miss", "misses"))
+	stats := fmt.Sprintf("%s points · %d exact · %d %s", formatInt(v.score), v.exact, v.misses, session.Plural(v.misses, "miss", "misses"))
 	drawFooter(c, l, stats, "Enter submit · Esc end run", "Clock starts on the first key · no hints")
 	if v.confirm {
 		drawPause(c, viewState{width: v.width, height: v.height, pause: &pauseView{
@@ -269,7 +270,7 @@ func renderSprintResult(width, height int, score sprint.Score, top []SprintScore
 	drawWordmark(c, 3, 2, scoreText, scale, styleHeader)
 	scoreY := 2 + 5*scale
 	c.text(3, scoreY+1, "score", styleFaint)
-	c.text(3, scoreY+3, fmt.Sprintf("%d exact · %d %s", score.Exact, score.Misses, plural(score.Misses, "miss", "misses")), styleNone)
+	c.text(3, scoreY+3, fmt.Sprintf("%d exact · %d %s", score.Exact, score.Misses, session.Plural(score.Misses, "miss", "misses")), styleNone)
 	c.text(3, scoreY+4, fmt.Sprintf("best streak %d · %s", score.BestStreak, sprintClock(score.Duration)), styleDim)
 
 	drawSprintMisses(c, 3, scoreY+7, width/2-5, misses)

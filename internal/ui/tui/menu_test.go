@@ -9,6 +9,7 @@ import (
 
 	"github.com/patrix/chess-scribe/internal/drill"
 
+	"github.com/patrix/chess-scribe/internal/session"
 	"github.com/patrix/chess-scribe/internal/sprint"
 )
 
@@ -123,8 +124,8 @@ func TestSprintNeedsSuffixGrace(t *testing.T) {
 	}
 	for _, tc := range tests {
 		problem := sprint.Problem{SAN: tc.target}
-		if got := sprintNeedsSuffixGrace(problem, tc.buffer); got != tc.want {
-			t.Errorf("sprintNeedsSuffixGrace(%q, %q) = %v, want %v", tc.target, tc.buffer, got, tc.want)
+		if got := session.SprintNeedsSuffixGrace(problem, tc.buffer); got != tc.want {
+			t.Errorf("session.SprintNeedsSuffixGrace(%q, %q) = %v, want %v", tc.target, tc.buffer, got, tc.want)
 		}
 	}
 }

@@ -9,7 +9,7 @@ import (
 	"github.com/patrix/chess-scribe/internal/engine"
 	"github.com/patrix/chess-scribe/internal/game"
 	"github.com/patrix/chess-scribe/internal/progress"
-	"github.com/patrix/chess-scribe/internal/san"
+	"github.com/patrix/chess-scribe/internal/session"
 	"github.com/patrix/chess-scribe/internal/store"
 	"github.com/patrix/chess-scribe/internal/ui/tui"
 )
@@ -68,32 +68,8 @@ func runOneGame(session *tui.Session, st *store.Store, settings tui.GameSettings
 	}
 
 	var recordErr error
-	record := func(a tui.Attempt) error {
-		res := a.Result
-		outcome := res.Outcome
-		if a.Declined {
-			outcome = san.Rejected
-		}
-		resolved, canonical := "", ""
-		if outcome != san.Rejected && res.Move != nil {
-			resolved = (chess.UCINotation{}).Encode(g.Position(), res.Move)
-			canonical = res.CanonicalSAN
-		}
-		err := st.Record(sessionID, store.Submission{
-			Ply:          g.Position().Ply(),
-			FENBefore:    g.FEN(),
-			Typed:        a.Typed,
-			Normalized:   san.Normalize(a.Typed),
-			ResolvedUCI:  resolved,
-			CanonicalSAN: canonical,
-			Outcome:      outcome,
-			ErrorClass:   res.Class,
-			Keystrokes:   a.Keystrokes,
-			Backspaces:   a.Backspaces,
-			MSFirstKey:   a.MSFirstKey,
-			MSTotal:      a.MSTotal,
-			HintLevel:    a.HintLevel,
-		})
+	record := func(sub store.Submission) error {
+		err := st.Record(sessionID, sub)
 		if err != nil {
 			recordErr = err
 		}
@@ -107,7 +83,7 @@ func runOneGame(session *tui.Session, st *store.Store, settings tui.GameSettings
 		NoPixel:        opts.noPixel,
 		BestMove:       eng.BestMove,
 		Record:         record,
-		RecordTakeBack: func(ply int) error { return st.RecordTakeback(sessionID, ply) },
+		RecordTakeback: func(ply int) error { return st.RecordTakeback(sessionID, ply) },
 	})
 	note := ""
 	result := outcome.Result
@@ -180,44 +156,11 @@ func runOneGame(session *tui.Session, st *store.Store, settings tui.GameSettings
 }
 
 func levelCoach(outcome tui.PlayOutcome, settings tui.GameSettings) (int, string) {
-	nextLevel := 0
-	coach := ""
-	if settings.Mode == tui.ModeScoreSheet && outcome.Result == "win" && outcome.Stats.Strikes == 0 {
-		coach = "Clean sheet."
-	}
-	if outcome.Result == "win" && outcome.Stats.Accepted >= 5 &&
-		outcome.Stats.Errors == 0 && outcome.Stats.Hints == 0 && settings.Level < 12 {
-		nextLevel = settings.Level + 1
-		if coach == "" {
-			coach = fmt.Sprintf("Ready for level %d.", nextLevel)
-		} else {
-			coach += fmt.Sprintf(" Ready for level %d.", nextLevel)
-		}
-	}
-	return nextLevel, coach
+	return session.LevelCoach(settings.Mode.SessionMode(), outcome.Result,
+		outcome.Stats.Accepted, outcome.Stats.Errors, outcome.Stats.Strikes,
+		outcome.Stats.Hints, settings.Level)
 }
 
 func gameOverText(outcome tui.PlayOutcome, settings tui.GameSettings, player chess.Color) (string, string) {
-	title := "GAME OVER"
-	switch outcome.Reason {
-	case "checkmate":
-		if outcome.Result == "win" {
-			title = "CHECKMATE — you win"
-		} else {
-			title = "CHECKMATE — Stockfish wins"
-		}
-	case "resigned":
-		title = "RESIGNED — Stockfish wins"
-	case "strikes":
-		title = "SCORE SHEET FAILED"
-	case "stalemate":
-		title = "STALEMATE — draw"
-	case "draw":
-		title = "DRAW"
-	}
-	subtitle := fmt.Sprintf("L%d · %s · %s", settings.Level, settings.Mode.Label(), colorName(player))
-	if outcome.Reason == "strikes" {
-		subtitle = fmt.Sprintf("L%d · %s · three non-exact entries", settings.Level, settings.Mode.Label())
-	}
-	return title, subtitle
+	return session.GameOverText(outcome.Reason, outcome.Result, settings.Mode.SessionMode(), settings.Level, player)
 }

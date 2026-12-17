@@ -132,11 +132,11 @@ func TestHistoryWindow(t *testing.T) {
 
 func TestTally(t *testing.T) {
 	var got tally
-	got.add(san.Result{Outcome: san.Exact}, false)
-	got.add(san.Result{Outcome: san.Inexact}, false)
-	got.add(san.Result{Outcome: san.Corrected}, false)
-	got.add(san.Result{Outcome: san.Rejected}, false)
-	got.add(san.Result{Outcome: san.Corrected}, true)
+	got.Add(san.Result{Outcome: san.Exact}, false)
+	got.Add(san.Result{Outcome: san.Inexact}, false)
+	got.Add(san.Result{Outcome: san.Corrected}, false)
+	got.Add(san.Result{Outcome: san.Rejected}, false)
+	got.Add(san.Result{Outcome: san.Corrected}, true)
 
 	if got.Accepted != 3 {
 		t.Errorf("accepted = %d, want 3", got.Accepted)
@@ -188,17 +188,17 @@ func TestVerdictStyles(t *testing.T) {
 
 func TestTallyStreak(t *testing.T) {
 	var got tally
-	got.add(san.Result{Outcome: san.Exact}, false)
-	got.add(san.Result{Outcome: san.Exact}, false)
-	got.add(san.Result{Outcome: san.Inexact}, false)
-	got.add(san.Result{Outcome: san.Exact}, false)
+	got.Add(san.Result{Outcome: san.Exact}, false)
+	got.Add(san.Result{Outcome: san.Exact}, false)
+	got.Add(san.Result{Outcome: san.Inexact}, false)
+	got.Add(san.Result{Outcome: san.Exact}, false)
 	if got.Streak != 1 {
 		t.Errorf("streak = %d, want 1", got.Streak)
 	}
 	if got.BestStreak != 2 {
 		t.Errorf("best streak = %d, want 2", got.BestStreak)
 	}
-	got.add(san.Result{Outcome: san.Corrected}, true)
+	got.Add(san.Result{Outcome: san.Corrected}, true)
 	if got.Streak != 0 {
 		t.Errorf("declined move left streak at %d, want 0", got.Streak)
 	}

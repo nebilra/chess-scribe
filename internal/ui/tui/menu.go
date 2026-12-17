@@ -3,6 +3,7 @@ package tui
 import (
 	"errors"
 	"fmt"
+	"github.com/patrix/chess-scribe/internal/session"
 	"io"
 	"strings"
 	"time"
@@ -276,7 +277,7 @@ func drawHomeCard(c *canvas, x, y, w, h int) {
 	row += 2
 	drawSection(c, innerX, row, innerW, "a tip")
 	row++
-	tip := notationTips[time.Now().YearDay()%len(notationTips)]
+	tip := session.TipFor(time.Now())
 	for _, line := range wrapText(tip, innerW) {
 		if row >= y+h-1 {
 			return
@@ -288,15 +289,6 @@ func drawHomeCard(c *canvas, x, y, w, h int) {
 	if y+h-2 > row {
 		c.textN(innerX, y+h-2, innerW, "● local-first · no account", styleFaint)
 	}
-}
-
-var notationTips = []string{
-	"Nbd2 names the file when both knights can reach d2.",
-	"A capture writes the origin file: exd5, never ed5.",
-	"Castling uses the letter O: O-O and O-O-O.",
-	"Promotion takes an equals sign: e8=Q, never e8Q.",
-	"Check is + and mate is #; neither changes the move.",
-	"! and ? are commentary, not part of the notation.",
 }
 
 // GameSettings is the chosen configuration for a game.
@@ -469,14 +461,14 @@ func renderSetupView(width, height int, settings GameSettings, opts SetupOptions
 	c.textN(x+3, y+1, cardW-6, rule, styleDim)
 
 	levelRow := y + 3
-	drawSettingRow(c, x+2, levelRow, cardW-4, "Opponent", levelSettingValue(settings.Level), levelBlurb(settings.Level), row == 0)
+	drawSettingRow(c, x+2, levelRow, cardW-4, "Opponent", levelSettingValue(settings.Level), session.LevelBlurb(settings.Level), row == 0)
 
 	colourRow := y + 5
 	colourNote := "you move first · board at the bottom"
 	if settings.PlayerColor == chess.Black {
 		colourNote = "Stockfish opens · board flips"
 	}
-	drawSettingRow(c, x+2, colourRow, cardW-4, "Colour", fmt.Sprintf("‹ %s ›", colorLabel(settings.PlayerColor)), colourNote, row == 1)
+	drawSettingRow(c, x+2, colourRow, cardW-4, "Colour", fmt.Sprintf("‹ %s ›", session.ColorName(settings.PlayerColor)), colourNote, row == 1)
 
 	noteY := y + 7
 	if settings.Mode == ModeScoreSheet {
@@ -539,40 +531,4 @@ func levelSettingValue(level int) string {
 		right = " "
 	}
 	return fmt.Sprintf("%s Level %d %s", left, level, right)
-}
-
-func levelBlurb(level int) string {
-	switch {
-	case level <= 1:
-		return "first steps"
-	case level == 2:
-		return "just learning"
-	case level == 3:
-		return "casual"
-	case level == 4:
-		return "club beginner"
-	case level == 5:
-		return "improving"
-	case level == 6:
-		return "steady club player"
-	case level == 7:
-		return "strong club player"
-	case level == 8:
-		return "tournament player"
-	case level == 9:
-		return "expert · about 1800"
-	case level == 10:
-		return "master · about 1900"
-	case level == 11:
-		return "strong master · 1950"
-	default:
-		return "maximum · 2000"
-	}
-}
-
-func colorLabel(color chess.Color) string {
-	if color == chess.Black {
-		return "Black"
-	}
-	return "White"
 }

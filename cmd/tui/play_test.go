@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"bytes"
 	"database/sql"
 	"os"
@@ -14,7 +13,6 @@ import (
 
 	"github.com/patrix/chess-scribe/internal/engine"
 	"github.com/patrix/chess-scribe/internal/game"
-	"github.com/patrix/chess-scribe/internal/san"
 )
 
 func TestRunPlayIntegration(t *testing.T) {
@@ -120,39 +118,6 @@ func TestRunPlayRecordsSelectedLevel(t *testing.T) {
 	}
 	if level != 1 {
 		t.Fatalf("session level = %d, want 1", level)
-	}
-}
-
-func TestChooseAmbiguous(t *testing.T) {
-	pawn := san.Result{Outcome: san.Exact, CanonicalSAN: "bxc3"}
-	bishop := san.Result{Outcome: san.Inexact, Class: san.PieceLetter, CanonicalSAN: "Bxc3"}
-	result := san.Result{
-		Outcome:      san.Ambiguous,
-		Explanation:  "Both bxc3 and Bxc3 are legal — play the b-pawn? [y/N]",
-		Alternatives: []san.Result{pawn, bishop},
-	}
-
-	tests := []struct {
-		answer string
-		want   string
-	}{
-		{"y\n", "bxc3"},
-		{"yes\n", "bxc3"},
-		{"n\n", "Bxc3"},
-		{"\n", "Bxc3"},
-	}
-	for _, tc := range tests {
-		var out bytes.Buffer
-		got, ok := chooseAmbiguous(bufio.NewScanner(strings.NewReader(tc.answer)), &out, result)
-		if !ok {
-			t.Fatalf("chooseAmbiguous(%q) returned no choice", tc.answer)
-		}
-		if got.CanonicalSAN != tc.want {
-			t.Fatalf("chooseAmbiguous(%q) = %q, want %q", tc.answer, got.CanonicalSAN, tc.want)
-		}
-		if !strings.Contains(out.String(), "play the b-pawn?") {
-			t.Fatalf("prompt = %q, want the b-pawn question", out.String())
-		}
 	}
 }
 

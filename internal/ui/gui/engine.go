@@ -12,6 +12,7 @@ import (
 
 	"github.com/patrix/chess-scribe/internal/engine"
 	"github.com/patrix/chess-scribe/internal/progress"
+	"github.com/patrix/chess-scribe/internal/session"
 	"github.com/patrix/chess-scribe/internal/store"
 	"github.com/patrix/chess-scribe/internal/ui/tui/themes"
 )
@@ -94,6 +95,7 @@ type App struct {
 
 	tokenSeq int
 	bgWG     sync.WaitGroup
+	now      func() time.Time
 }
 
 func defaultEngineFactory(path string, level int) (EngineClient, error) {
@@ -138,6 +140,7 @@ func New(opts Options) (*App, error) {
 			Level: opts.Level,
 			Color: opts.Color,
 		},
+		now: time.Now,
 	}
 	if err := a.applyInitialThemeLocked(opts.Theme); err != nil {
 		_ = st.Close()
@@ -206,24 +209,12 @@ func (a *App) Close() {
 	}
 	a.closed = true
 	if gs := a.game; gs != nil {
-		a.stopSettleLocked(&gs.settleGen, &gs.settleTimer)
-		if gs.pending != nil {
-			p := gs.pending
-			gs.pending = nil
-			_ = a.logAttemptLocked(gs, attempt{
-				Typed:      p.typed,
-				Result:     p.logYes,
-				Declined:   true,
-				Keystrokes: p.keystrokes,
-				Backspaces: p.backspaces,
-				MSFirstKey: p.msFirstKey,
-				MSTotal:    p.msTotal,
-				HintLevel:  p.hintLevel,
-			})
-		}
+		gs.play.Abandon()
 		if gs.sessionID != 0 {
-			_ = a.st.EndGame(gs.sessionID, "abandoned", gs.strikes)
+			_ = a.st.EndGame(gs.sessionID, "abandoned", gs.play.State().Strikes)
 		}
+		a.stopGameSettleLocked(gs)
+		gs.closed = true
 		a.game = nil
 		a.cleanupGame(gs)
 	}
@@ -232,7 +223,8 @@ func (a *App) Close() {
 		a.run = nil
 	}
 	if ds := a.drill; ds != nil {
-		a.stopSettleLocked(&ds.settleGen, &ds.settleTimer)
+		ds.settle.stop()
+		ds.closed = true
 		if ds.sessionID != 0 {
 			_ = a.st.EndSession(ds.sessionID, "")
 		}
@@ -338,10 +330,10 @@ func (a *App) homeViewLocked() HomeView {
 				parts = append(parts, fmt.Sprintf("30d exact %.0f%%", p.Current.ExactRate()*100))
 			}
 			if p.Current.GamesCompleted > 0 {
-				parts = append(parts, fmt.Sprintf("%d %s", p.Current.GamesCompleted, plural(p.Current.GamesCompleted, "game", "games")))
+				parts = append(parts, fmt.Sprintf("%d %s", p.Current.GamesCompleted, session.Plural(p.Current.GamesCompleted, "game", "games")))
 			}
 			if p.Current.DrillSessions > 0 {
-				parts = append(parts, fmt.Sprintf("%d %s", p.Current.DrillSessions, plural(p.Current.DrillSessions, "drill", "drills")))
+				parts = append(parts, fmt.Sprintf("%d %s", p.Current.DrillSessions, session.Plural(p.Current.DrillSessions, "drill", "drills")))
 			}
 			stats = strings.Join(parts, " · ")
 			newPlayer = false
@@ -377,7 +369,7 @@ func (a *App) homeViewLocked() HomeView {
 		EngineLine:  engineLine,
 		EngineReady: a.engineReady,
 		NewPlayer:   newPlayer,
-		Tip:         tipFor(time.Now()),
+		Tip:         session.TipFor(time.Now()),
 	}
 }
 
@@ -388,9 +380,9 @@ func (a *App) setupViewLocked() *SetupView {
 	}
 	return &SetupView{
 		Mode:        a.settings.Mode,
-		ModeLabel:   modeLabel(a.settings.Mode),
+		ModeLabel:   session.ModeLabel(a.settings.Mode),
 		Level:       a.settings.Level,
-		LevelBlurb:  levelBlurb(a.settings.Level),
+		LevelBlurb:  session.LevelBlurb(a.settings.Level),
 		PlayerColor: colorWord(a.settings.Color),
 		EngineReady: a.engineReady,
 		EnginePath:  path,
@@ -450,24 +442,12 @@ func (a *App) GoHome() State {
 
 func (a *App) goHomeLocked() {
 	if gs := a.game; gs != nil {
-		a.stopSettleLocked(&gs.settleGen, &gs.settleTimer)
-		if gs.pending != nil {
-			p := gs.pending
-			gs.pending = nil
-			_ = a.logAttemptLocked(gs, attempt{
-				Typed:      p.typed,
-				Result:     p.logYes,
-				Declined:   true,
-				Keystrokes: p.keystrokes,
-				Backspaces: p.backspaces,
-				MSFirstKey: p.msFirstKey,
-				MSTotal:    p.msTotal,
-				HintLevel:  p.hintLevel,
-			})
-		}
+		gs.play.Abandon()
 		if gs.sessionID != 0 {
-			_ = a.st.EndGame(gs.sessionID, "abandoned", gs.strikes)
+			_ = a.st.EndGame(gs.sessionID, "abandoned", gs.play.State().Strikes)
 		}
+		a.stopGameSettleLocked(gs)
+		gs.closed = true
 		a.game = nil
 		a.cleanupGame(gs)
 	}
@@ -476,7 +456,8 @@ func (a *App) goHomeLocked() {
 		a.run = nil
 	}
 	if ds := a.drill; ds != nil {
-		a.stopSettleLocked(&ds.settleGen, &ds.settleTimer)
+		ds.settle.stop()
+		ds.closed = true
 		if ds.sessionID != 0 {
 			_ = a.st.EndSession(ds.sessionID, "")
 		}

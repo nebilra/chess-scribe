@@ -7,15 +7,13 @@ import (
 	"io"
 	"os"
 	"strings"
-	"time"
 
 	"github.com/corentings/chess/v2"
 
 	"github.com/patrix/chess-scribe/internal/board"
 	"github.com/patrix/chess-scribe/internal/engine"
 	"github.com/patrix/chess-scribe/internal/game"
-	"github.com/patrix/chess-scribe/internal/hint"
-	"github.com/patrix/chess-scribe/internal/san"
+	"github.com/patrix/chess-scribe/internal/session"
 	"github.com/patrix/chess-scribe/internal/store"
 	"github.com/patrix/chess-scribe/internal/ui/tui"
 )
@@ -114,14 +112,10 @@ func runPlay(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	defer func() { _ = st.Close() }()
 
-	variant := "free"
-	if mode == tui.ModeScoreSheet {
-		variant = "score-sheet"
-	}
 	sessionID, err := st.StartSession(store.Session{
 		Mode:        "play",
-		Variant:     variant,
-		PlayerColor: strings.ToLower(colorName(playerColor)),
+		Variant:     session.ModeVariant(mode.SessionMode()),
+		PlayerColor: session.PlayerColorName(playerColor),
 		Level:       *levelFlag,
 		StartFEN:    g.FEN(),
 	})
@@ -131,32 +125,8 @@ func runPlay(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 
 	var recordErr error
-	record := func(a tui.Attempt) error {
-		res := a.Result
-		outcome := res.Outcome
-		if a.Declined {
-			outcome = san.Rejected
-		}
-		resolved, canonical := "", ""
-		if outcome != san.Rejected && res.Move != nil {
-			resolved = (chess.UCINotation{}).Encode(g.Position(), res.Move)
-			canonical = res.CanonicalSAN
-		}
-		err := st.Record(sessionID, store.Submission{
-			Ply:          g.Position().Ply(),
-			FENBefore:    g.FEN(),
-			Typed:        a.Typed,
-			Normalized:   san.Normalize(a.Typed),
-			ResolvedUCI:  resolved,
-			CanonicalSAN: canonical,
-			Outcome:      outcome,
-			ErrorClass:   res.Class,
-			Keystrokes:   a.Keystrokes,
-			Backspaces:   a.Backspaces,
-			MSFirstKey:   a.MSFirstKey,
-			MSTotal:      a.MSTotal,
-			HintLevel:    a.HintLevel,
-		})
+	record := func(sub store.Submission) error {
+		err := st.Record(sessionID, sub)
 		if err != nil {
 			recordErr = err
 		}
@@ -193,40 +163,65 @@ func runPlay(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	return exitCode
 }
 
-func runLine(g *game.Game, scanner *bufio.Scanner, stdout, stderr io.Writer, player chess.Color, level int, eng *engine.Engine, record tui.Recorder, recordTakeback func(int) error) int {
+func runLine(g *game.Game, scanner *bufio.Scanner, stdout, stderr io.Writer, player chess.Color, level int, eng *engine.Engine, record session.Recorder, recordTakeback func(int) error) int {
+	play := session.NewPlay(session.PlayConfig{
+		Mode:             session.ModeFreePlay,
+		Level:            level,
+		PlayerColor:      player,
+		Game:             g,
+		EngineConfigured: true,
+		Record:           record,
+		RecordTakeback:   recordTakeback,
+	})
 	exitCode := 0
-	hintLevel := 0
-	var hintMove *chess.Move
-	hintSAN := ""
-	resetHints := func() {
-		hintLevel = 0
-		hintMove = nil
-		hintSAN = ""
+
+	handleHint := func() {
+		play.Hint()
+		if req, ok := play.PendingHint(); ok {
+			move, err := eng.BestMove(req.Position)
+			if err != nil {
+				play.HintDone(req.ID, nil, err)
+				fmt.Fprintf(stderr, "hint: %v\n", err)
+				return
+			}
+			play.HintDone(req.ID, move, nil)
+		}
+		state := play.State()
+		if state.HintText == "" {
+			return
+		}
+		if strings.HasPrefix(state.HintText, "hint: ") {
+			fmt.Fprintln(stderr, state.HintText)
+			return
+		}
+		fmt.Fprintln(stdout, state.HintText)
 	}
 
 	for !g.IsOver() {
-		printPosition(stdout, g, level)
-
-		if g.Turn() != player {
-			move, err := eng.BestMove(g.Position())
+		if req, ok := play.PendingEngine(); ok {
+			printPosition(stdout, g, level)
+			move, err := eng.BestMove(req.Position)
 			if err != nil {
 				fmt.Fprintf(stderr, "engine: %v\n", err)
 				return 1
 			}
-			result, err := g.ApplyMove(move)
-			if err != nil {
-				fmt.Fprintf(stderr, "engine: %v\n", err)
+			play.EngineDone(req.ID, move, nil)
+			if fatal := play.Fatal(); fatal != nil {
+				fmt.Fprintln(stderr, fatal)
 				return 1
 			}
-			fmt.Fprintf(stdout, "engine: %s\n", result.CanonicalSAN)
-			resetHints()
+			fmt.Fprintln(stdout, play.State().EngineText)
 			continue
 		}
-
+		state := play.State()
+		if state.Over || state.Finished || state.Abandoned || play.Fatal() != nil {
+			break
+		}
+		printPosition(stdout, g, level)
 		fmt.Fprint(stdout, "> ")
-		attemptStart := time.Now()
 		if !scanner.Scan() {
 			fmt.Fprintln(stdout)
+			play.Abandon()
 			return exitCode
 		}
 		rawLine := strings.TrimSuffix(scanner.Text(), "\r")
@@ -235,131 +230,66 @@ func runLine(g *game.Game, scanner *bufio.Scanner, stdout, stderr io.Writer, pla
 		case "":
 			continue
 		case "q", "quit":
+			play.Abandon()
 			return exitCode
 		case "?":
-			if hintLevel >= hint.Levels {
-				fmt.Fprintln(stdout, "No more hints.")
-				continue
-			}
-			if hintMove == nil {
-				move, err := eng.BestMove(g.Position())
-				if err != nil {
-					fmt.Fprintf(stderr, "hint: %v\n", err)
-					continue
-				}
-				hintMove = move
-				hintSAN = (chess.AlgebraicNotation{}).Encode(g.Position(), move)
-			}
-			hintLevel++
-			if text, ok := hint.Move(g.Position(), hintMove, hintSAN, hintLevel); ok {
-				fmt.Fprintln(stdout, text)
-			}
+			handleHint()
 			continue
 		case "help":
 			fmt.Fprintln(stdout, "Type SAN moves. u takes back, ? hints, help shows this, q quits.")
 			continue
 		case "u", "takeback":
-			ply := g.Position().Ply()
-			removed, err := g.TakeBack(player)
-			if err != nil {
-				fmt.Fprintln(stdout, "Nothing to take back.")
-				continue
+			play.TakeBack()
+			msg := play.State().Message
+			if strings.HasPrefix(msg, "Takeback — ") {
+				msg = strings.TrimSuffix(msg, ".") + " removed."
 			}
-			if recordTakeback != nil {
-				if err := recordTakeback(ply); err != nil {
-					fmt.Fprintf(stderr, "takeback: %v\n", err)
-					exitCode = 1
-				}
-			}
-			resetHints()
-			if removed == 1 {
-				fmt.Fprintln(stdout, "Takeback — 1 ply removed.")
-			} else {
-				fmt.Fprintf(stdout, "Takeback — %d plies removed.\n", removed)
+			if msg != "" {
+				fmt.Fprintln(stdout, msg)
 			}
 			continue
 		}
-		msTotal := int(time.Since(attemptStart).Milliseconds())
-
-		result := g.Resolve(line)
-		if result.Outcome == san.Ambiguous {
-			chosen, ok := chooseAmbiguous(scanner, stdout, result)
-			if !ok {
-				logLine(record, rawLine, result, true, msTotal, hintLevel)
-				return exitCode
-			}
-			result = chosen
+		play.SetBuffer(line)
+		play.SubmitFinal()
+		state = play.State()
+		if fatal := play.Fatal(); fatal != nil {
+			fmt.Fprintf(stderr, "%v\n", fatal)
+			return 1
 		}
-		if result.Outcome == san.Rejected {
-			logLine(record, rawLine, result, false, msTotal, hintLevel)
-			fmt.Fprintf(stdout, "✗ %s\n", result.Explanation)
-			continue
-		}
-
-		if result.Outcome == san.Corrected {
-			fmt.Fprintf(stdout, "Did you mean %s? [y/N] ", result.Suggestion)
+		switch state.PendingKind {
+		case "corrected":
+			prompt := strings.Replace(state.Message, "[y/n]", "[y/N]", 1) + " "
+			fmt.Fprint(stdout, prompt)
 			if !scanner.Scan() {
 				fmt.Fprintln(stdout)
-				logLine(record, rawLine, result, true, msTotal, hintLevel)
+				play.PendingAnswer(false)
 				return exitCode
 			}
 			answer := strings.ToLower(strings.TrimSpace(scanner.Text()))
-			if answer != "y" && answer != "yes" {
-				logLine(record, rawLine, result, true, msTotal, hintLevel)
-				fmt.Fprintln(stdout, "Not played.")
-				continue
+			play.PendingAnswer(answer == "y" || answer == "yes")
+			if msg := play.State().Message; msg != "" {
+				fmt.Fprintln(stdout, msg)
+			}
+		case "ambiguous":
+			fmt.Fprintf(stdout, "%s ", state.Message)
+			if !scanner.Scan() {
+				fmt.Fprintln(stdout)
+				play.Abandon()
+				return exitCode
+			}
+			answer := strings.ToLower(strings.TrimSpace(scanner.Text()))
+			play.PendingAnswer(answer == "y" || answer == "yes")
+			if msg := play.State().Message; msg != "" {
+				fmt.Fprintln(stdout, msg)
+			}
+		default:
+			if state.Message != "" {
+				fmt.Fprintln(stdout, state.Message)
 			}
 		}
-
-		logLine(record, rawLine, result, false, msTotal, hintLevel)
-		if err := g.Apply(result); err != nil {
-			fmt.Fprintf(stderr, "apply: %v\n", err)
-			return 1
-		}
-		resetHints()
-		switch result.Outcome {
-		case san.Exact:
-			fmt.Fprintf(stdout, "✓ %s\n", result.CanonicalSAN)
-		case san.Inexact:
-			fmt.Fprintf(stdout, "✓ %s — %s\n", result.CanonicalSAN, result.Explanation)
-		default:
-			fmt.Fprintf(stdout, "✓ %s (corrected)\n", result.CanonicalSAN)
-		}
 	}
-
 	printFinal(stdout, g)
 	return exitCode
-}
-
-// chooseAmbiguous asks which reading of an ambiguous move was meant. The
-// first alternative is the b-pawn, the second the bishop.
-func chooseAmbiguous(scanner *bufio.Scanner, stdout io.Writer, result san.Result) (san.Result, bool) {
-	if len(result.Alternatives) != 2 {
-		return result, false
-	}
-	fmt.Fprintf(stdout, "%s ", result.Explanation)
-	if !scanner.Scan() {
-		fmt.Fprintln(stdout)
-		return result, false
-	}
-	answer := strings.ToLower(strings.TrimSpace(scanner.Text()))
-	if answer == "y" || answer == "yes" {
-		return result.Alternatives[0], true
-	}
-	return result.Alternatives[1], true
-}
-
-func logLine(record tui.Recorder, typed string, result san.Result, declined bool, msTotal, hintLevel int) {
-	if record == nil {
-		return
-	}
-	_ = record(tui.Attempt{
-		Typed:     typed,
-		Result:    result,
-		Declined:  declined,
-		MSTotal:   msTotal,
-		HintLevel: hintLevel,
-	})
 }
 
 func writePGN(path string, g *game.Game, player chess.Color, level int, result string) error {

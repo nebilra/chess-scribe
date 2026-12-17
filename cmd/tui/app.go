@@ -13,6 +13,7 @@ import (
 
 	"github.com/patrix/chess-scribe/internal/engine"
 	"github.com/patrix/chess-scribe/internal/progress"
+	"github.com/patrix/chess-scribe/internal/session"
 	"github.com/patrix/chess-scribe/internal/store"
 	"github.com/patrix/chess-scribe/internal/ui/tui"
 	"github.com/patrix/chess-scribe/internal/ui/tui/themes"
@@ -256,13 +257,6 @@ func runApp(opts appOptions) int {
 	}
 }
 
-func plural(n int, one, many string) string {
-	if n == 1 {
-		return one
-	}
-	return many
-}
-
 func openAppStore(path string) (*store.Store, error) {
 	if path == "" {
 		var err error
@@ -284,10 +278,10 @@ func homeOptions(st *store.Store, engineReady bool, enginePath string, level int
 				parts = append(parts, fmt.Sprintf("30d exact %.0f%%", p.Current.ExactRate()*100))
 			}
 			if p.Current.GamesCompleted > 0 {
-				parts = append(parts, fmt.Sprintf("%d %s", p.Current.GamesCompleted, plural(p.Current.GamesCompleted, "game", "games")))
+				parts = append(parts, fmt.Sprintf("%d %s", p.Current.GamesCompleted, session.Plural(p.Current.GamesCompleted, "game", "games")))
 			}
 			if p.Current.DrillSessions > 0 {
-				parts = append(parts, fmt.Sprintf("%d %s", p.Current.DrillSessions, plural(p.Current.DrillSessions, "drill", "drills")))
+				parts = append(parts, fmt.Sprintf("%d %s", p.Current.DrillSessions, session.Plural(p.Current.DrillSessions, "drill", "drills")))
 			}
 			stats = strings.Join(parts, " · ")
 			newPlayer = false
