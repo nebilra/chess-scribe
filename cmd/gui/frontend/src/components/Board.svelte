@@ -13,12 +13,20 @@
   } = $props();
 
   function tintFor(sq: SquareView): [string, number] {
-    if (sq.check) return ["var(--check-tint)", 0.62];
-    if (sq.hint) return ["var(--select-tint)", 0.48];
-    if (sq.lastMove) return ["var(--last-move)", 0.38];
-    if (sq.selected) return ["var(--select-tint)", 0.56];
-    if (sq.mark) return ["var(--select-tint)", markStyle === "cursor" ? 0.26 : 0.5];
-    return ["transparent", 0];
+    switch (sq.overlay) {
+      case "check":
+        return ["var(--check-tint)", 0.62];
+      case "hint":
+        return ["var(--select-tint)", 0.48];
+      case "lastMove":
+        return ["var(--last-move)", 0.38];
+      case "selected":
+        return ["var(--select-tint)", 0.56];
+      case "mark":
+        return ["var(--select-tint)", markStyle === "cursor" ? 0.26 : 0.5];
+      default:
+        return ["transparent", 0];
+    }
   }
 </script>
 

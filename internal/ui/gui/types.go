@@ -86,10 +86,10 @@ type SquareView struct {
 	Mark     bool   `json:"mark"`
 	Selected bool   `json:"selected"`
 	Check    bool   `json:"check"`
+	Overlay  string `json:"overlay"`
 }
 
 type BoardView struct {
-	FEN             string       `json:"fen"`
 	Flipped         bool         `json:"flipped"`
 	Turn            string       `json:"turn"`
 	InCheck         bool         `json:"inCheck"`
@@ -97,7 +97,6 @@ type BoardView struct {
 	CapturedByWhite []string     `json:"capturedByWhite"`
 	CapturedByBlack []string     `json:"capturedByBlack"`
 	Material        int          `json:"material"`
-	MaterialLabel   string       `json:"materialLabel"`
 }
 
 type MoveView struct {

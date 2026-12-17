@@ -54,10 +54,10 @@ export interface SquareView {
   mark: boolean;
   selected: boolean;
   check: boolean;
+  overlay: string;
 }
 
 export interface BoardView {
-  fen: string;
   flipped: boolean;
   turn: string;
   inCheck: boolean;
@@ -65,7 +65,6 @@ export interface BoardView {
   capturedByWhite: string[];
   capturedByBlack: string[];
   material: number;
-  materialLabel: string;
 }
 
 export interface MoveView {

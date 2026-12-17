@@ -7,6 +7,7 @@ import (
 
 	"github.com/corentings/chess/v2"
 
+	"github.com/patrix/chess-scribe/internal/board"
 	"github.com/patrix/chess-scribe/internal/game"
 	"github.com/patrix/chess-scribe/internal/session"
 )
@@ -106,7 +107,7 @@ func renderGameOverView(width, height int, opts GameOverOptions) string {
 	}
 
 	l := computeLayout(width, height)
-	state := analyzeBoard(opts.Game)
+	boardView := board.Build(opts.Game, opts.Flipped, board.NewMarks())
 	playerKnown := opts.Player == chess.White || opts.Player == chess.Black
 	v := viewState{
 		width:       width,
@@ -127,7 +128,7 @@ func renderGameOverView(width, height int, opts GameOverOptions) string {
 		context = strings.ToUpper(result) + " · " + context
 	}
 	drawHeader(c, l, "RESULT", context, "final position", styleFaint)
-	drawBoard(c, l, v, state)
+	drawBoard(c, l, v, boardView)
 	drawResultPanel(c, l, opts, headline, result)
 	drawFooter(c, l, resultStats(opts), "", gameOverKeys(opts))
 	return c.String()

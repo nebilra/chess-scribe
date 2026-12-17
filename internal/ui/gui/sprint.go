@@ -4,8 +4,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/corentings/chess/v2"
-
+	"github.com/patrix/chess-scribe/internal/board"
 	"github.com/patrix/chess-scribe/internal/session"
 	"github.com/patrix/chess-scribe/internal/sprint"
 	"github.com/patrix/chess-scribe/internal/store"
@@ -244,17 +243,10 @@ func (a *App) SprintAgain() State {
 
 func (a *App) runViewLocked(rs *runSession) *RunView {
 	state := rs.run.State()
-	marks := boardMarks{
-		lastFrom: chess.NoSquare,
-		lastTo:   chess.NoSquare,
-		hintFrom: chess.NoSquare,
-		hintTo:   chess.NoSquare,
-		mark:     chess.NoSquare,
-		selected: chess.NoSquare,
-	}
+	marks := board.NewMarks()
 	if state.Move != nil {
-		marks.lastFrom = state.Move.S1()
-		marks.lastTo = state.Move.S2()
+		marks.LastFrom = state.Move.S1()
+		marks.LastTo = state.Move.S2()
 	}
 	view := &RunView{
 		Title:         state.Title,

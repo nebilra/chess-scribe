@@ -2,13 +2,14 @@ package tui
 
 import (
 	"fmt"
-	"github.com/patrix/chess-scribe/internal/session"
 	"strings"
 	"time"
 
 	"github.com/corentings/chess/v2"
 
+	"github.com/patrix/chess-scribe/internal/board"
 	"github.com/patrix/chess-scribe/internal/game"
+	"github.com/patrix/chess-scribe/internal/session"
 	"github.com/patrix/chess-scribe/internal/sprint"
 )
 
@@ -48,17 +49,18 @@ func renderSprintView(v sprintViewState) string {
 	}
 
 	l := computeLayout(v.width, v.height)
-	state := analyzeBoard(v.game)
+	marks := board.NewMarks()
 	if v.move != nil {
-		state.lastFrom = v.move.S1()
-		state.lastTo = v.move.S2()
+		marks.LastFrom = v.move.S1()
+		marks.LastTo = v.move.S2()
 	}
+	boardView := board.Build(v.game, false, marks)
 	title := v.title
 	if title == "" {
 		title = "SPRINT"
 	}
 	drawHeader(c, l, title, fmt.Sprintf("%s · %s", sprintClock(v.remaining), v.stage.Label()), "60 seconds", styleFaint)
-	drawBoard(c, l, viewState{game: v.game, pixel: v.pixel}, state)
+	drawBoard(c, l, viewState{game: v.game, pixel: v.pixel}, boardView)
 	drawSprintPanel(c, l, v)
 	stats := fmt.Sprintf("%s points · %d exact · %d %s", formatInt(v.score), v.exact, v.misses, session.Plural(v.misses, "miss", "misses"))
 	drawFooter(c, l, stats, "Enter submit · Esc end run", "Clock starts on the first key · no hints")

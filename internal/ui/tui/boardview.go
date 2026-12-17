@@ -1,54 +1,13 @@
 package tui
 
 import (
-	"strconv"
 	"strings"
 
 	"github.com/corentings/chess/v2"
 
 	"github.com/patrix/chess-scribe/internal/board"
-	"github.com/patrix/chess-scribe/internal/game"
 	"github.com/patrix/chess-scribe/internal/session"
 )
-
-type boardState struct {
-	lastFrom chess.Square
-	lastTo   chess.Square
-	mark     chess.Square
-	hintFrom chess.Square
-	hintTo   chess.Square
-	king     chess.Square
-	check    board.CheckState
-	captured board.Captured
-	material int
-}
-
-func analyzeBoard(g *game.Game) boardState {
-	state := boardState{
-		lastFrom: chess.NoSquare,
-		lastTo:   chess.NoSquare,
-		mark:     chess.NoSquare,
-		hintFrom: chess.NoSquare,
-		hintTo:   chess.NoSquare,
-		king:     chess.NoSquare,
-	}
-	if g == nil {
-		return state
-	}
-	pos := g.Position()
-	state.king = board.KingSquare(pos)
-	state.check = board.CheckStatus(pos)
-	state.captured = board.Captures(g.StartFEN(), pos)
-	state.material = board.MaterialBalance(pos)
-	if history := g.History(); len(history) > 0 {
-		uci := history[len(history)-1].UCI
-		if len(uci) >= 4 {
-			state.lastFrom = chess.SquareFromString(uci[:2])
-			state.lastTo = chess.SquareFromString(uci[2:4])
-		}
-	}
-	return state
-}
 
 // boardFrame is the geometry shared by the letter board and the sprite board.
 // The board, its coordinates and the two player strips are laid out as one
@@ -138,7 +97,7 @@ func newBoardFrame(l layout, tier pieceTier, squareW, squareH, boardW, boardH in
 	}
 }
 
-func drawBoard(c *canvas, l layout, v viewState, state boardState) {
+func drawBoard(c *canvas, l layout, v viewState, view board.View) {
 	if v.game == nil {
 		return
 	}
@@ -146,14 +105,14 @@ func drawBoard(c *canvas, l layout, v viewState, state boardState) {
 	if !ok {
 		return
 	}
-	drawPlayerStrip(c, f, f.topStrip, stripColor(v, true), v, state)
+	drawPlayerStrip(c, f, f.topStrip, stripColor(v, true), v, view)
 	if f.pixel {
-		drawPixelSquares(c, f, v, state)
+		drawPixelSquares(c, f, view)
 	} else {
-		drawTextSquares(c, f, v, state)
+		drawTextSquares(c, f, view)
 	}
-	drawCoordinates(c, f, v, state)
-	drawPlayerStrip(c, f, f.bottom, stripColor(v, false), v, state)
+	drawCoordinates(c, f, view)
+	drawPlayerStrip(c, f, f.bottom, stripColor(v, false), v, view)
 }
 
 func stripColor(v viewState, top bool) chess.Color {
@@ -169,11 +128,11 @@ func stripColor(v viewState, top bool) chess.Color {
 	return chess.White
 }
 
-func drawPlayerStrip(c *canvas, f boardFrame, y int, color chess.Color, v viewState, state boardState) {
+func drawPlayerStrip(c *canvas, f boardFrame, y int, color chess.Color, v viewState, view board.View) {
 	if f.groupW < 12 || y < 0 || y >= c.h {
 		return
 	}
-	active := !v.over && v.game != nil && !v.game.IsOver() && v.game.Turn() == color
+	active := !v.over && v.game != nil && !v.game.IsOver() && view.Turn == color
 	bg := activeTheme.Background
 	if active {
 		bg = activeTheme.SurfaceAlt
@@ -191,8 +150,6 @@ func drawPlayerStrip(c *canvas, f boardFrame, y int, color chess.Color, v viewSt
 	x += 2
 	name := session.ColorName(color)
 	c.text(x, y, name, s)
-	if active {
-	}
 	x += len([]rune(name))
 	if v.playerKnown && v.player == color && f.groupW >= 40 {
 		c.text(x, y, " · you", styleDim)
@@ -203,7 +160,7 @@ func drawPlayerStrip(c *canvas, f boardFrame, y int, color chess.Color, v viewSt
 	if f.groupW < 40 {
 		letterX = f.groupX + 14
 	}
-	taken := capturedLetters(color, state.captured)
+	taken := board.CapturedLetters(color, view.Captured)
 	if taken != "" && letterX > x+1 {
 		if f.groupW >= 40 {
 			c.text(letterX-6, y, "taken", styleFaint)
@@ -212,31 +169,15 @@ func drawPlayerStrip(c *canvas, f boardFrame, y int, color chess.Color, v viewSt
 	}
 
 	bonus := ""
-	if color == chess.White && state.material > 0 {
-		bonus = "+" + strconv.Itoa(state.material)
+	if color == chess.White && view.Material > 0 {
+		bonus = "+" + formatInt(view.Material)
 	}
-	if color == chess.Black && state.material < 0 {
-		bonus = "+" + strconv.Itoa(-state.material)
+	if color == chess.Black && view.Material < 0 {
+		bonus = "+" + formatInt(-view.Material)
 	}
 	if bonus != "" {
 		c.textRight(f.groupX+f.groupW-1, y, bonus, styleBold)
 	}
-}
-
-func capturedLetters(color chess.Color, captured board.Captured) string {
-	types := captured.ByWhite
-	if color == chess.Black {
-		types = captured.ByBlack
-	}
-	var b strings.Builder
-	for _, pieceType := range types {
-		letter := pieceLetter(pieceType)
-		if color == chess.White {
-			letter = strings.ToLower(letter)
-		}
-		b.WriteString(letter)
-	}
-	return b.String()
 }
 
 // squareOrigin returns the top-left cell of a board square. Keeping the flip
@@ -249,42 +190,31 @@ func (f boardFrame) squareOrigin(file, rank int, flipped bool) (int, int) {
 	return f.x + col*f.squareW, f.y + row*f.squareH
 }
 
-func drawTextSquares(c *canvas, f boardFrame, v viewState, state boardState) {
-	b := v.game.Position().Board()
-	for row := 0; row < 8; row++ {
-		for col := 0; col < 8; col++ {
-			file, rank := col, 7-row
-			if v.flipped {
-				file, rank = 7-col, row
-			}
-			square := chess.NewSquare(chess.File(file), chess.Rank(rank))
-			last := square == state.lastFrom || square == state.lastTo
-			hint := square == state.hintFrom || square == state.hintTo || square == state.mark
-			checked := square == state.king && state.check != board.NoCheck
-			bg := boardSquareColor(file, rank, last, hint, checked)
-			x, y := f.squareOrigin(file, rank, v.flipped)
-			c.fill(x, y, f.squareW, f.squareH, bg)
-
-			piece := b.Piece(square)
-			if piece == chess.NoPiece {
-				continue
-			}
-			letter := []rune(pieceLetter(piece.Type()))
-			glyph := letter[0]
-			if piece.Color() == chess.Black {
-				glyph = []rune(strings.ToLower(string(glyph)))[0]
-			}
-			cx := x + f.squareW/2
-			cy := y + (f.squareH-1)/2
-			if checked {
-				c.set(cx, cy, glyph, styleCheck)
-				continue
-			}
-			fg, chip := pieceTextColors(piece.Color())
-			// A one-cell contrast pad keeps a dark piece legible on a dark
-			// square and a cream piece legible on a light one.
-			c.glyphBold(cx, cy, glyph, fg, mixRGB(bg, chip, 62))
+func drawTextSquares(c *canvas, f boardFrame, view board.View) {
+	for index, sq := range view.Squares {
+		row, col := index/8, index%8
+		x := f.x + col*f.squareW
+		y := f.y + row*f.squareH
+		bg := squareColor(sq.File, sq.Rank, sq.Overlay)
+		c.fill(x, y, f.squareW, f.squareH, bg)
+		if sq.Piece == chess.NoPiece {
+			continue
 		}
+		letter := []rune(board.PieceLetter(sq.Piece.Type()))
+		glyph := letter[0]
+		if sq.Piece.Color() == chess.Black {
+			glyph = []rune(strings.ToLower(string(glyph)))[0]
+		}
+		cx := x + f.squareW/2
+		cy := y + (f.squareH-1)/2
+		if sq.Check {
+			c.set(cx, cy, glyph, styleCheck)
+			continue
+		}
+		fg, chip := pieceTextColors(sq.Piece.Color())
+		// A one-cell contrast pad keeps a dark piece legible on a dark
+		// square and a cream piece legible on a light one.
+		c.glyphBold(cx, cy, glyph, fg, mixRGB(bg, chip, 62))
 	}
 }
 
@@ -295,62 +225,49 @@ func pieceTextColors(color chess.Color) (rgb, rgb) {
 	return activeTheme.WhiteFill, activeTheme.PieceShadowLight
 }
 
-func drawCoordinates(c *canvas, f boardFrame, v viewState, state boardState) {
+func drawCoordinates(c *canvas, f boardFrame, view board.View) {
+	lastFrom, lastTo := view.Marks.LastFrom, view.Marks.LastTo
 	for row := 0; row < 8; row++ {
-		rank := 7 - row
-		if v.flipped {
-			rank = row
-		}
+		rank := view.Squares[row*8].Rank
 		y := f.y + row*f.squareH + (f.squareH-1)/2
 		s := styleFaint
-		if squareRank(state.lastTo) == rank || squareRank(state.lastFrom) == rank {
+		if board.RankOf(lastTo) == rank || board.RankOf(lastFrom) == rank {
 			s = styleDim
 		}
 		c.set(f.groupX+1, y, rune('1'+rank), s)
 	}
 	for col := 0; col < 8; col++ {
-		file := col
-		if v.flipped {
-			file = 7 - col
-		}
+		file := view.Squares[col].File
 		x := f.x + col*f.squareW + f.squareW/2
 		s := styleFaint
-		if squareFile(state.lastTo) == file || squareFile(state.lastFrom) == file {
+		if board.FileOf(lastTo) == file || board.FileOf(lastFrom) == file {
 			s = styleDim
 		}
 		c.set(x, f.filesY, rune('a'+file), s)
 	}
 }
 
-func squareRank(square chess.Square) int {
-	if square == chess.NoSquare || square > chess.H8 {
-		return -1
-	}
-	return int(square.Rank())
-}
-
-func squareFile(square chess.Square) int {
-	if square == chess.NoSquare || square > chess.H8 {
-		return -1
-	}
-	return int(square.File())
-}
-
-// boardSquareColor returns the square's base colour with at most one state
-// tint. Check outranks the last move so a checked king never disappears under
-// a highlight; hints sit between the two.
+// boardSquareColor returns the square colour for the legacy highlight flags.
 func boardSquareColor(file, rank int, last, hint, checked bool) rgb {
+	return squareColor(file, rank, board.OverlayFor(checked, hint, last, false, false))
+}
+
+func squareColor(file, rank int, overlay board.Overlay) rgb {
 	base := activeTheme.BoardLight
 	if (file+rank)%2 == 0 {
 		base = activeTheme.BoardDark
 	}
-	switch {
-	case checked:
+	switch overlay {
+	case board.OverlayCheck:
 		return mixRGB(base, activeTheme.CheckTint, 62)
-	case hint:
+	case board.OverlayHint:
 		return mixRGB(base, activeTheme.SelectTint, 48)
-	case last:
+	case board.OverlayLastMove:
 		return mixRGB(base, activeTheme.LastMove, 38)
+	case board.OverlaySelected:
+		return mixRGB(base, activeTheme.SelectTint, 56)
+	case board.OverlayMark:
+		return mixRGB(base, activeTheme.SelectTint, 48)
 	}
 	return base
 }
@@ -359,68 +276,19 @@ func squarePixelColor(file, rank int, last, hint, checked bool) rgb {
 	return boardSquareColor(file, rank, last, hint, checked)
 }
 
-func drawPixelSquares(c *canvas, f boardFrame, v viewState, state boardState) {
-	b := v.game.Position().Board()
+func drawPixelSquares(c *canvas, f boardFrame, view board.View) {
 	arts, block := blockArtForTier(f.tier)
-	for row := 0; row < 8; row++ {
-		for col := 0; col < 8; col++ {
-			file, rank := col, 7-row
-			if v.flipped {
-				file, rank = 7-col, row
-			}
-			square := chess.NewSquare(chess.File(file), chess.Rank(rank))
-			last := square == state.lastFrom || square == state.lastTo
-			hint := square == state.hintFrom || square == state.hintTo || square == state.mark
-			checked := square == state.king && state.check != board.NoCheck
-			bg := squarePixelColor(file, rank, last, hint, checked)
-			x, y := f.squareOrigin(file, rank, v.flipped)
-			if block {
-				drawBlockPiece(c, x, y, f.tier.w, f.squareH, b.Piece(square), arts, bg)
-			} else {
-				drawPixelPiece(c, x, y, b.Piece(square), f.tier, bg)
-			}
+	for index, sq := range view.Squares {
+		row, col := index/8, index%8
+		bg := squareColor(sq.File, sq.Rank, sq.Overlay)
+		x := f.x + col*f.squareW
+		y := f.y + row*f.squareH
+		if block {
+			drawBlockPiece(c, x, y, f.tier.w, f.squareH, sq.Piece, arts, bg)
+		} else {
+			drawPixelPiece(c, x, y, sq.Piece, f.tier, bg)
 		}
 	}
-}
-
-func pieceLetter(pieceType chess.PieceType) string {
-	switch pieceType {
-	case chess.Queen:
-		return "Q"
-	case chess.Rook:
-		return "R"
-	case chess.Bishop:
-		return "B"
-	case chess.Knight:
-		return "N"
-	case chess.Pawn:
-		return "P"
-	case chess.King:
-		return "K"
-	}
-	return "?"
-}
-
-func materialLabel(balance int) string {
-	switch {
-	case balance > 0:
-		return "W +" + strconv.Itoa(balance)
-	case balance < 0:
-		return "B +" + strconv.Itoa(-balance)
-	default:
-		return "even"
-	}
-}
-
-func capturedText(captured board.Captured) string {
-	var parts []string
-	for _, pieceType := range captured.ByWhite {
-		parts = append(parts, strings.ToLower(pieceLetter(pieceType)))
-	}
-	for _, pieceType := range captured.ByBlack {
-		parts = append(parts, pieceLetter(pieceType))
-	}
-	return strings.Join(parts, " ")
 }
 
 func (f boardFrame) groupH() int {

@@ -364,11 +364,13 @@ func renderCanvas(v viewState) *canvas {
 	}
 
 	l := computeLayout(v.width, v.height)
-	state := analyzeBoard(v.game)
-	state.hintFrom = v.hintFrom
-	state.hintTo = v.hintTo
-	drawHeader(c, l, "SCRIBE", playContext(v, state), engineState(v), styleFaint)
-	drawBoard(c, l, v, state)
+	marks := board.NewMarks()
+	if v.hintFrom != 0 || v.hintTo != 0 {
+		marks.HintFrom, marks.HintTo = v.hintFrom, v.hintTo
+	}
+	view := board.Build(v.game, v.flipped, marks)
+	drawHeader(c, l, "SCRIBE", playContext(v, view), engineState(v), styleFaint)
+	drawBoard(c, l, v, view)
 	drawSidebar(c, l, v)
 	drawFooter(c, l, playStats(v), playKeys(v), playSecondary(v))
 	if v.pause != nil {
@@ -377,12 +379,12 @@ func renderCanvas(v viewState) *canvas {
 	return c
 }
 
-func playContext(v viewState, state boardState) string {
+func playContext(v viewState, view board.View) string {
 	if v.game == nil {
 		return v.mode.Label()
 	}
 	context := fmt.Sprintf("%s · L%d · %s to move", v.mode.Label(), v.level, v.game.Turn().Name())
-	switch state.check {
+	switch view.Check {
 	case board.Check:
 		context += " · CHECK"
 	case board.Checkmate:

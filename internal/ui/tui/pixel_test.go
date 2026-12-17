@@ -348,20 +348,20 @@ func TestAnalyzeBoardTracksLastMoveAndCaptures(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	state := analyzeBoard(g)
-	if state.lastFrom != chess.SquareFromString("e4") || state.lastTo != chess.SquareFromString("d5") {
-		t.Fatalf("last move = %s-%s, want e4-d5", state.lastFrom, state.lastTo)
+	view := board.Build(g, false, board.NewMarks())
+	if view.Marks.LastFrom != chess.SquareFromString("e4") || view.Marks.LastTo != chess.SquareFromString("d5") {
+		t.Fatalf("last move = %s-%s, want e4-d5", view.Marks.LastFrom, view.Marks.LastTo)
 	}
-	if len(state.captured.ByWhite) != 1 || state.captured.ByWhite[0] != chess.Pawn {
-		t.Fatalf("captures = %+v, want one white-captured pawn", state.captured)
+	if len(view.Captured.ByWhite) != 1 || view.Captured.ByWhite[0] != chess.Pawn {
+		t.Fatalf("captures = %+v, want one white-captured pawn", view.Captured)
 	}
-	if state.material != 1 {
-		t.Fatalf("material = %d, want 1", state.material)
+	if view.Material != 1 {
+		t.Fatalf("material = %d, want 1", view.Material)
 	}
 }
 
 func TestCapturedText(t *testing.T) {
-	got := capturedText(board.Captured{
+	got := board.CapturedText(board.Captured{
 		ByWhite: []chess.PieceType{chess.Queen, chess.Pawn},
 		ByBlack: []chess.PieceType{chess.Knight},
 	})
@@ -373,7 +373,7 @@ func TestCapturedText(t *testing.T) {
 func TestMaterialLabel(t *testing.T) {
 	cases := map[int]string{0: "even", 3: "W +3", -2: "B +2"}
 	for balance, want := range cases {
-		if got := materialLabel(balance); got != want {
+		if got := board.MaterialLabel(balance); got != want {
 			t.Errorf("materialLabel(%d) = %q, want %q", balance, got, want)
 		}
 	}

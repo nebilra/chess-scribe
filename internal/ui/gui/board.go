@@ -1,137 +1,62 @@
 package gui
 
 import (
-	"strconv"
-
 	"github.com/corentings/chess/v2"
 
 	"github.com/patrix/chess-scribe/internal/board"
 	"github.com/patrix/chess-scribe/internal/game"
+	"github.com/patrix/chess-scribe/internal/session"
 )
 
-type boardMarks struct {
-	lastFrom chess.Square
-	lastTo   chess.Square
-	hintFrom chess.Square
-	hintTo   chess.Square
-	mark     chess.Square
-	selected chess.Square
-}
-
 func colorWord(c chess.Color) string {
-	if c == chess.Black {
-		return "black"
-	}
-	return "white"
+	return session.PlayerColorName(c)
 }
 
-// lastMoveSquares extracts the from/to squares of the final move in the
-// history, or NoSquare when the history is empty.
-func lastMoveSquares(g *game.Game) (chess.Square, chess.Square) {
-	history := g.History()
-	if len(history) == 0 {
-		return chess.NoSquare, chess.NoSquare
-	}
-	uci := history[len(history)-1].UCI
-	if len(uci) < 4 {
-		return chess.NoSquare, chess.NoSquare
-	}
-	return chess.SquareFromString(uci[:2]), chess.SquareFromString(uci[2:4])
-}
-
-func buildBoard(g *game.Game, flipped bool, marks boardMarks) BoardView {
+func buildBoard(g *game.Game, flipped bool, marks board.Marks) BoardView {
 	if g == nil {
 		return BoardView{}
 	}
-	pos := g.Position()
+	presentation := board.Build(g, flipped, marks)
 	view := BoardView{
-		FEN:             g.FEN(),
-		Flipped:         flipped,
-		Turn:            colorWord(pos.Turn()),
-		CapturedByWhite: make([]string, 0),
-		CapturedByBlack: make([]string, 0),
+		Flipped:         presentation.Flipped,
+		Turn:            colorWord(presentation.Turn),
+		InCheck:         presentation.InCheck,
+		CapturedByWhite: make([]string, 0, len(presentation.Captured.ByWhite)),
+		CapturedByBlack: make([]string, 0, len(presentation.Captured.ByBlack)),
+		Material:        presentation.Material,
+		Squares:         make([]SquareView, 0, len(presentation.Squares)),
 	}
-	checkKing := chess.NoSquare
-	if board.InCheck(pos) {
-		checkKing = board.KingSquare(pos)
-		view.InCheck = true
+	for _, pieceType := range presentation.Captured.ByWhite {
+		view.CapturedByWhite = append(view.CapturedByWhite, board.PieceLetter(pieceType))
 	}
-	captured := board.Captures(g.StartFEN(), pos)
-	for _, pieceType := range captured.ByWhite {
-		view.CapturedByWhite = append(view.CapturedByWhite, pieceLetter(pieceType))
+	for _, pieceType := range presentation.Captured.ByBlack {
+		view.CapturedByBlack = append(view.CapturedByBlack, board.PieceLetter(pieceType))
 	}
-	for _, pieceType := range captured.ByBlack {
-		view.CapturedByBlack = append(view.CapturedByBlack, pieceLetter(pieceType))
-	}
-	view.Material = board.MaterialBalance(pos)
-	view.MaterialLabel = materialLabel(view.Material)
-
-	view.Squares = make([]SquareView, 0, 64)
-	for row := 0; row < 8; row++ {
-		rank := 7 - row
-		if flipped {
-			rank = row
+	for _, square := range presentation.Squares {
+		sv := SquareView{
+			Square:   square.Square.String(),
+			File:     string(rune('a' + square.File)),
+			Rank:     square.Rank + 1,
+			Dark:     square.Dark,
+			LastMove: square.LastMove,
+			Hint:     square.Hint,
+			Mark:     square.Mark,
+			Selected: square.Selected,
+			Check:    square.Check,
+			Overlay:  square.Overlay.String(),
 		}
-		for col := 0; col < 8; col++ {
-			file := col
-			if flipped {
-				file = 7 - col
-			}
-			square := chess.NewSquare(chess.File(file), chess.Rank(rank))
-			piece := pos.Board().Piece(square)
-			sv := SquareView{
-				Square:   square.String(),
-				File:     string(rune('a' + file)),
-				Rank:     rank + 1,
-				Dark:     (file+rank)%2 == 0,
-				LastMove: square == marks.lastFrom || square == marks.lastTo,
-				Hint:     square == marks.hintFrom || square == marks.hintTo,
-				Mark:     square == marks.mark,
-				Selected: square == marks.selected,
-				Check:    square == checkKing,
-			}
-			if piece != chess.NoPiece {
-				sv.Piece = pieceLetter(piece.Type())
-				sv.Color = colorWord(piece.Color())
-			}
-			view.Squares = append(view.Squares, sv)
+		if square.Piece != chess.NoPiece {
+			sv.Piece = board.PieceLetter(square.Piece.Type())
+			sv.Color = colorWord(square.Piece.Color())
 		}
+		view.Squares = append(view.Squares, sv)
 	}
 	return view
 }
 
-func pieceLetter(pieceType chess.PieceType) string {
-	switch pieceType {
-	case chess.Pawn:
-		return "P"
-	case chess.Knight:
-		return "N"
-	case chess.Bishop:
-		return "B"
-	case chess.Rook:
-		return "R"
-	case chess.Queen:
-		return "Q"
-	case chess.King:
-		return "K"
-	}
-	return ""
-}
-
-func materialLabel(balance int) string {
-	switch {
-	case balance > 0:
-		return "W +" + strconv.Itoa(balance)
-	case balance < 0:
-		return "B +" + strconv.Itoa(-balance)
-	default:
-		return "even"
-	}
-}
-
 func gameBoard(g *game.Game, flipped bool, hintFrom, hintTo chess.Square) BoardView {
-	marks := boardMarks{hintFrom: hintFrom, hintTo: hintTo, mark: chess.NoSquare, selected: chess.NoSquare}
-	marks.lastFrom, marks.lastTo = lastMoveSquares(g)
+	marks := board.NewMarks()
+	marks.HintFrom, marks.HintTo = hintFrom, hintTo
 	return buildBoard(g, flipped, marks)
 }
 

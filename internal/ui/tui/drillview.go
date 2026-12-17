@@ -6,6 +6,7 @@ import (
 
 	"github.com/corentings/chess/v2"
 
+	"github.com/patrix/chess-scribe/internal/board"
 	"github.com/patrix/chess-scribe/internal/drill"
 	"github.com/patrix/chess-scribe/internal/game"
 	"github.com/patrix/chess-scribe/internal/session"
@@ -49,35 +50,37 @@ func renderDrillCanvas(v drillViewState) *canvas {
 	}
 
 	l := computeLayout(v.width, v.height)
-	state := drillBoardState(v.game, v.drill, v.review, v.cursor, v.selected, v.hasSelected)
-	boardView := viewState{game: v.game, pixel: v.pixel, flipped: v.game.Turn() == chess.Black, player: v.game.Turn(), playerKnown: true}
+	flipped := v.game != nil && v.game.Turn() == chess.Black
+	presentation := drillBoardView(v.game, v.drill, v.review, v.cursor, v.selected, v.hasSelected)
+	boardView := viewState{game: v.game, pixel: v.pixel, flipped: flipped, player: v.game.Turn(), playerKnown: true}
 	context := fmt.Sprintf("DRILL · %s · %d/%d · %s to move", kindLabel(v.drill.Kind), v.index+1, v.total, v.game.Turn().Name())
 	right := "target"
 	if v.review {
 		right = "review"
 	}
 	drawHeader(c, l, "SCRIBE", context, right, styleFaint)
-	drawBoard(c, l, boardView, state)
+	drawBoard(c, l, boardView, presentation)
 	drawDrillPanel(c, l, v)
 	drawDrillFooter(c, l, v)
 	return c
 }
 
-func drillBoardState(g *game.Game, d drill.Drill, review bool, cursor, selected chess.Square, hasSelected bool) boardState {
-	state := analyzeBoard(g)
+func drillBoardView(g *game.Game, d drill.Drill, review bool, cursor, selected chess.Square, hasSelected bool) board.View {
+	marks := board.NewMarks()
 	switch {
 	case d.Kind == drill.Coordinate:
-		state.mark = d.Square
+		marks.Mark = d.Square
 	case d.Kind == drill.Reading && !review:
-		state.mark = cursor
+		marks.Mark = cursor
 		if hasSelected {
-			state.lastFrom = selected
+			marks.Selected = selected
 		}
 	case d.Move != nil:
-		state.lastFrom = d.Move.S1()
-		state.lastTo = d.Move.S2()
+		marks.LastFrom = d.Move.S1()
+		marks.LastTo = d.Move.S2()
 	}
-	return state
+	flipped := g != nil && g.Turn() == chess.Black
+	return board.Build(g, flipped, marks)
 }
 
 func drawDrillPanel(c *canvas, l layout, v drillViewState) {

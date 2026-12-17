@@ -92,15 +92,15 @@ func TestDrillBoardState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	state := drillBoardState(g, moveDrill, false, chess.NoSquare, chess.NoSquare, false)
-	if state.lastFrom != chess.SquareFromString("e2") || state.lastTo != chess.SquareFromString("e4") {
-		t.Fatalf("move highlight = %s-%s, want e2-e4", state.lastFrom, state.lastTo)
+	view := drillBoardView(g, moveDrill, false, chess.NoSquare, chess.NoSquare, false)
+	if view.Marks.LastFrom != chess.SquareFromString("e2") || view.Marks.LastTo != chess.SquareFromString("e4") {
+		t.Fatalf("move highlight = %s-%s, want e2-e4", view.Marks.LastFrom, view.Marks.LastTo)
 	}
 
 	coord := drill.Drill{Kind: drill.Coordinate, Square: chess.SquareFromString("c6")}
-	state = drillBoardState(g, coord, false, chess.NoSquare, chess.NoSquare, false)
-	if state.mark != chess.SquareFromString("c6") {
-		t.Fatalf("coordinate mark = %s, want c6", state.mark)
+	view = drillBoardView(g, coord, false, chess.NoSquare, chess.NoSquare, false)
+	if view.Marks.Mark != chess.SquareFromString("c6") {
+		t.Fatalf("coordinate mark = %s, want c6", view.Marks.Mark)
 	}
 }
 
@@ -205,12 +205,12 @@ func TestDrillBoardStateReading(t *testing.T) {
 	}
 	from := d.Move.S1()
 	to := d.Move.S2()
-	state := drillBoardState(g, d, false, to, from, true)
-	if state.mark != to || state.lastFrom != from || state.lastTo != chess.NoSquare {
-		t.Fatalf("reading cursor state = %+v", state)
+	view := drillBoardView(g, d, false, to, from, true)
+	if view.Marks.Mark != to || view.Marks.Selected != from || view.Marks.LastTo != chess.NoSquare {
+		t.Fatalf("reading cursor marks = %+v", view.Marks)
 	}
-	state = drillBoardState(g, d, true, to, from, true)
-	if state.lastFrom != from || state.lastTo != to {
-		t.Fatalf("reading review state = %+v", state)
+	view = drillBoardView(g, d, true, to, from, true)
+	if view.Marks.LastFrom != from || view.Marks.LastTo != to {
+		t.Fatalf("reading review marks = %+v", view.Marks)
 	}
 }

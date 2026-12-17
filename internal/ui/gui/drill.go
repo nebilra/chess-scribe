@@ -6,6 +6,7 @@ import (
 
 	"github.com/corentings/chess/v2"
 
+	"github.com/patrix/chess-scribe/internal/board"
 	"github.com/patrix/chess-scribe/internal/drill"
 	"github.com/patrix/chess-scribe/internal/session"
 	"github.com/patrix/chess-scribe/internal/store"
@@ -334,25 +335,18 @@ func (a *App) drillFatalLocked(ds *drillSession, err error) {
 
 func (a *App) drillViewLocked(ds *drillSession) *DrillView {
 	state := ds.drill.State()
-	marks := boardMarks{
-		lastFrom: chess.NoSquare,
-		lastTo:   chess.NoSquare,
-		hintFrom: chess.NoSquare,
-		hintTo:   chess.NoSquare,
-		mark:     chess.NoSquare,
-		selected: chess.NoSquare,
-	}
+	marks := board.NewMarks()
 	switch {
 	case state.Current.Kind == drill.Coordinate:
-		marks.mark = state.Current.Square
+		marks.Mark = state.Current.Square
 	case state.Current.Kind == drill.Reading && !state.Review:
-		marks.mark = state.Cursor
+		marks.Mark = state.Cursor
 		if state.HasSelected {
-			marks.selected = state.Selected
+			marks.Selected = state.Selected
 		}
 	case state.Current.Move != nil:
-		marks.lastFrom = state.Current.Move.S1()
-		marks.lastTo = state.Current.Move.S2()
+		marks.LastFrom = state.Current.Move.S1()
+		marks.LastTo = state.Current.Move.S2()
 	}
 	flipped := state.Game.Turn() == chess.Black
 	view := &DrillView{
