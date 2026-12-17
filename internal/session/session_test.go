@@ -374,7 +374,7 @@ func TestDrillSetAutoSubmitReadingAndSummary(t *testing.T) {
 	if len(subs) != 2 {
 		t.Fatalf("submissions = %d", len(subs))
 	}
-	summary := session.SummarizeDrill(drillSet.Attempts())
+	summary := drill.Summarize(drillSet.Attempts())
 	if summary.Total != 2 || summary.Exact != 2 || summary.ExactRate != 100 || summary.MedianMS != 50 {
 		t.Fatalf("summary = %+v", summary)
 	}

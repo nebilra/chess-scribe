@@ -7,7 +7,6 @@ import (
 	"io"
 	"math/rand"
 	"os"
-	"sort"
 	"strings"
 	"time"
 
@@ -21,12 +20,6 @@ import (
 	"github.com/patrix/chess-scribe/internal/store"
 	"github.com/patrix/chess-scribe/internal/ui/tui"
 )
-
-type attempt struct {
-	outcome san.Outcome
-	class   san.ErrorClass
-	ms      int
-}
 
 func runDrill(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("scribe drill", flag.ContinueOnError)
@@ -124,37 +117,34 @@ func runDrill(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return 1
 	}
 
-	var attempts []attempt
 	exitCode := 0
 	if !*lineFlag && tui.Available(stdin, stdout) {
 		in, _ := stdin.(*os.File)
-		recorded, code, err := tui.Drill(drills, in, stdout, *noPixel, func(sub store.Submission) error {
+		_, code, err := tui.Drill(drills, in, stdout, *noPixel, func(sub store.Submission) error {
 			return st.Record(sessionID, sub)
 		})
 		if err != nil {
 			fmt.Fprintf(stderr, "tui: %v\n", err)
 			exitCode = 1
 		}
-		for _, a := range recorded {
-			attempts = append(attempts, attempt{outcome: a.Outcome, class: a.Class, ms: a.MS})
-		}
 		if code != 0 {
 			exitCode = code
 		}
 	} else {
-		attempts, exitCode = runDrillLine(drills, sessionID, st, bufio.NewScanner(stdin), stdout, stderr)
+		exitCode = runDrillLine(drills, sessionID, st, bufio.NewScanner(stdin), stdout, stderr)
 	}
 
-	if err := st.EndSession(sessionID, ""); err != nil {
+	summary, err := st.FinishDrill(sessionID)
+	if err != nil {
 		fmt.Fprintf(stderr, "session: %v\n", err)
 		exitCode = 1
+		return exitCode
 	}
-	printDrillSummary(stdout, attempts)
+	printDrillSummary(stdout, summary)
 	return exitCode
 }
 
-func runDrillLine(drills []drill.Drill, sessionID int64, st *store.Store, scanner *bufio.Scanner, stdout, stderr io.Writer) ([]attempt, int) {
-	attempts := make([]attempt, 0, len(drills))
+func runDrillLine(drills []drill.Drill, sessionID int64, st *store.Store, scanner *bufio.Scanner, stdout, stderr io.Writer) int {
 	exitCode := 0
 	shared, err := session.NewDrill(session.DrillConfig{
 		Drills: drills,
@@ -168,7 +158,7 @@ func runDrillLine(drills []drill.Drill, sessionID int64, st *store.Store, scanne
 	})
 	if err != nil {
 		fmt.Fprintf(stderr, "drill: %v\n", err)
-		return attempts, 1
+		return 1
 	}
 	for {
 		state := shared.State()
@@ -244,10 +234,7 @@ func runDrillLine(drills []drill.Drill, sessionID int64, st *store.Store, scanne
 	if shared.RecordError() != nil {
 		exitCode = 1
 	}
-	for _, a := range shared.Attempts() {
-		attempts = append(attempts, attempt{outcome: a.Outcome, class: a.Class, ms: a.MS})
-	}
-	return attempts, exitCode
+	return exitCode
 }
 
 func printDrill(w io.Writer, d drill.Drill, index, total int) error {
@@ -285,56 +272,26 @@ func printDrillVerdict(w io.Writer, d drill.Drill, result san.Result, outcome sa
 	}
 }
 
-func printDrillSummary(w io.Writer, attempts []attempt) {
-	if len(attempts) == 0 {
+func printDrillSummary(w io.Writer, summary drill.Summary) {
+	if summary.Total == 0 {
 		fmt.Fprintln(w, "\nNo drills attempted.")
 		return
 	}
-	counts := make(map[san.Outcome]int)
-	classes := make(map[san.ErrorClass]int)
-	times := make([]int, 0, len(attempts))
-	for _, a := range attempts {
-		counts[a.outcome]++
-		times = append(times, a.ms)
-		if a.class != "" {
-			classes[a.class]++
-		}
-	}
-	sort.Ints(times)
-	median := times[len(times)/2]
-	if len(times)%2 == 0 {
-		median = (times[len(times)/2-1] + times[len(times)/2]) / 2
-	}
-
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Drill summary")
-	fmt.Fprintf(w, "  drills           %d\n", len(attempts))
-	fmt.Fprintf(w, "  exact            %d\n", counts[san.Exact])
-	fmt.Fprintf(w, "  inexact          %d\n", counts[san.Inexact])
-	fmt.Fprintf(w, "  corrected        %d\n", counts[san.Corrected])
-	fmt.Fprintf(w, "  rejected         %d\n", counts[san.Rejected])
-	fmt.Fprintf(w, "  median           %.1fs\n", float64(median)/1000)
-	if len(classes) == 0 {
+	fmt.Fprintf(w, "  drills           %d\n", summary.Total)
+	fmt.Fprintf(w, "  exact            %d\n", summary.Exact)
+	fmt.Fprintf(w, "  inexact          %d\n", summary.Inexact)
+	fmt.Fprintf(w, "  corrected        %d\n", summary.Corrected)
+	fmt.Fprintf(w, "  rejected         %d\n", summary.Rejected)
+	fmt.Fprintf(w, "  median           %.1fs\n", float64(summary.MedianMS)/1000)
+	if len(summary.Classes) == 0 {
 		return
 	}
-	type classCount struct {
-		class san.ErrorClass
-		count int
-	}
-	var sorted []classCount
-	for class, count := range classes {
-		sorted = append(sorted, classCount{class: class, count: count})
-	}
-	sort.Slice(sorted, func(i, j int) bool {
-		if sorted[i].count != sorted[j].count {
-			return sorted[i].count > sorted[j].count
-		}
-		return sorted[i].class < sorted[j].class
-	})
-	fmt.Fprintf(w, "  worst class      %s (%d)\n", progress.ClassLabel(sorted[0].class), sorted[0].count)
+	fmt.Fprintf(w, "  worst class      %s (%d)\n", progress.ClassLabel(summary.Classes[0].Class), summary.Classes[0].Count)
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "  class                    errors")
-	for _, c := range sorted {
-		fmt.Fprintf(w, "  %-24s %d\n", progress.ClassLabel(c.class), c.count)
+	for _, item := range summary.Classes {
+		fmt.Fprintf(w, "  %-24s %d\n", progress.ClassLabel(item.Class), item.Count)
 	}
 }

@@ -17,8 +17,12 @@ type Replay struct {
 // SessionReplayable reports whether a session recorded a mistake that can be
 // replayed: a guessed move that the app could resolve, not a pure rejection.
 func (s *Store) SessionReplayable(sessionID int64) (bool, error) {
+	return sessionReplayable(s.db, sessionID)
+}
+
+func sessionReplayable(q queryer, sessionID int64) (bool, error) {
 	var found int
-	err := s.db.QueryRow(
+	err := q.QueryRow(
 		`SELECT 1 FROM submission r
 		 WHERE r.session_id = ? AND (
 		   (r.outcome <> 'exact' AND r.outcome <> 'rejected' AND r.resolved_uci IS NOT NULL)

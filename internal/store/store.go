@@ -86,6 +86,15 @@ type Store struct {
 	path string
 }
 
+type queryer interface {
+	QueryRow(query string, args ...any) *sql.Row
+	Query(query string, args ...any) (*sql.Rows, error)
+}
+
+type execer interface {
+	Exec(query string, args ...any) (sql.Result, error)
+}
+
 type Session struct {
 	Mode        string
 	PlayerColor string
@@ -335,27 +344,31 @@ func (s *Store) RecordTakeback(sessionID int64, ply int) error {
 }
 
 func (s *Store) Summary(sessionID int64) (Summary, error) {
+	return summaryOf(s.db, sessionID)
+}
+
+func summaryOf(q queryer, sessionID int64) (Summary, error) {
 	var summary Summary
-	if err := s.db.QueryRow(
+	if err := q.QueryRow(
 		`SELECT COUNT(*) FROM submission WHERE session_id = ? AND resolved_uci IS NOT NULL`,
 		sessionID,
 	).Scan(&summary.Accepted); err != nil {
 		return Summary{}, fmt.Errorf("store: count accepted: %w", err)
 	}
-	if err := s.db.QueryRow(
+	if err := q.QueryRow(
 		`SELECT COUNT(*) FROM submission WHERE session_id = ? AND outcome = 'exact'`,
 		sessionID,
 	).Scan(&summary.Exact); err != nil {
 		return Summary{}, fmt.Errorf("store: count exact: %w", err)
 	}
-	if err := s.db.QueryRow(
+	if err := q.QueryRow(
 		`SELECT COUNT(*) FROM submission WHERE session_id = ? AND outcome <> 'exact'`,
 		sessionID,
 	).Scan(&summary.Errors); err != nil {
 		return Summary{}, fmt.Errorf("store: count errors: %w", err)
 	}
 
-	rows, err := s.db.Query(
+	rows, err := q.Query(
 		`SELECT error_class, COUNT(*) FROM submission
 		 WHERE session_id = ? AND outcome <> 'exact' AND error_class IS NOT NULL
 		 GROUP BY error_class ORDER BY COUNT(*) DESC, error_class`,
@@ -394,13 +407,17 @@ type SprintRun struct {
 // RecordSprint stores a completed sprint and returns it with its id and start
 // time filled in.
 func (s *Store) RecordSprint(run SprintRun) (SprintRun, error) {
+	return recordSprint(s.db, run)
+}
+
+func recordSprint(e execer, run SprintRun) (SprintRun, error) {
 	if run.Duration <= 0 {
 		return SprintRun{}, errors.New("store: sprint duration must be positive")
 	}
 	if run.StartedAt.IsZero() {
 		run.StartedAt = time.Now().UTC()
 	}
-	result, err := s.db.Exec(
+	result, err := e.Exec(
 		`INSERT INTO sprint_run (started_at, duration_seconds, score, exact, misses, best_streak, daily_date)
 		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
 		run.StartedAt.UTC().Format(time.RFC3339Nano), run.Duration, run.Score, run.Exact, run.Misses,

@@ -427,8 +427,9 @@ func (a *App) showGameOverLocked(gs *gameSession) {
 	a.stopGameSettleLocked(gs)
 
 	note := ""
-	if err := a.st.EndGame(gs.sessionID, finalResult, state.Strikes); err != nil {
-		note = "log: " + err.Error()
+	finish, finishErr := a.st.FinishGame(gs.sessionID, finalResult, state.Strikes)
+	if finishErr != nil {
+		note = "log: " + finishErr.Error()
 	}
 	if err := gs.play.RecordError(); err != nil {
 		note = "log: " + err.Error()
@@ -447,18 +448,11 @@ func (a *App) showGameOverLocked(gs *gameSession) {
 		}
 	}
 
-	summary, err := a.st.Summary(gs.sessionID)
-	if err != nil {
-		summary = store.Summary{}
-	}
-	classes := make([]ClassCount, 0, len(summary.Classes))
-	for _, class := range summary.Classes {
+	classes := make([]ClassCount, 0, len(finish.Summary.Classes))
+	for _, class := range finish.Summary.Classes {
 		classes = append(classes, ClassCount{Label: progress.ClassLabel(class.Class), Count: class.Count})
 	}
-	replayable, err := a.st.SessionReplayable(gs.sessionID)
-	if err != nil {
-		replayable = false
-	}
+	replayable := finish.Replayable
 
 	stats := StatsView{
 		Accepted:   state.Stats.Accepted,

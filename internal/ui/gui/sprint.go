@@ -355,47 +355,23 @@ func (a *App) finishDailyLocked(rs *runSession, state session.RunState, score sp
 	if score.Exact == 0 {
 		note = "No score recorded — answer at least one move."
 	} else {
-		existing, err := a.st.DailyRun(date)
-		switch {
-		case err != nil:
+		result, err := a.st.FinishDaily(store.SprintRun{
+			StartedAt:  score.At,
+			Duration:   int(score.Duration / time.Second),
+			Score:      score.Score,
+			Exact:      score.Exact,
+			Misses:     score.Misses,
+			BestStreak: score.BestStreak,
+			DailyDate:  date,
+		})
+		if err != nil {
 			note = "Sheet not saved: " + err.Error()
-			summary = DailySummaryView{Streak: rs.dailyStreak, Best: rs.dailyBest}
-		case existing != nil:
-			note = "Sheet not saved: today's sheet is already scored"
-			summary = DailySummaryView{Streak: rs.dailyStreak, Best: rs.dailyBest}
-		default:
-			if _, err := a.st.RecordSprint(store.SprintRun{
-				StartedAt:  score.At,
-				Duration:   int(score.Duration / time.Second),
-				Score:      score.Score,
-				Exact:      score.Exact,
-				Misses:     score.Misses,
-				BestStreak: score.BestStreak,
-				DailyDate:  date,
-			}); err != nil {
-				note = "Sheet not saved: " + err.Error()
-				summary = DailySummaryView{Streak: rs.dailyStreak, Best: rs.dailyBest}
-			} else {
-				saved = true
-				newStreak := rs.dailyStreak + 1
-				if newStreak < 1 {
-					newStreak = 1
-				}
-				if value, err := a.st.DailyStreak(date); err == nil {
-					newStreak = value
-				}
-				newBest := rs.dailyBest
-				if score.Score > newBest {
-					newBest = score.Score
-				}
-				if value, err := a.st.DailyBest(); err == nil {
-					newBest = value
-				}
-				summary = DailySummaryView{
-					Streak:  newStreak,
-					Best:    newBest,
-					NewBest: score.Score > rs.dailyBest,
-				}
+		} else {
+			saved = true
+			summary = DailySummaryView{
+				Streak:  result.Streak,
+				Best:    result.Best,
+				NewBest: result.NewBest,
 			}
 		}
 	}

@@ -90,8 +90,9 @@ func runOneGame(session *tui.Session, st *store.Store, settings tui.GameSettings
 	if result == "" {
 		result = "abandoned"
 	}
-	if err := st.EndGame(sessionID, result, outcome.Stats.Strikes); err != nil {
-		note = "log: " + err.Error()
+	finish, finishErr := st.FinishGame(sessionID, result, outcome.Stats.Strikes)
+	if finishErr != nil {
+		note = "log: " + finishErr.Error()
 	}
 	if recordErr != nil {
 		note = "log: " + recordErr.Error()
@@ -116,22 +117,14 @@ func runOneGame(session *tui.Session, st *store.Store, settings tui.GameSettings
 		}
 	}
 
-	summary, err := st.Summary(sessionID)
-	if err != nil {
-		summary = store.Summary{}
-	}
-	classes := make([]tui.ClassCount, 0, len(summary.Classes))
-	for _, class := range summary.Classes {
+	classes := make([]tui.ClassCount, 0, len(finish.Summary.Classes))
+	for _, class := range finish.Summary.Classes {
 		classes = append(classes, tui.ClassCount{
 			Label: progress.ClassLabel(class.Class),
 			Count: class.Count,
 		})
 	}
-
-	replayable, err := st.SessionReplayable(sessionID)
-	if err != nil {
-		replayable = false
-	}
+	replayable := finish.Replayable
 	nextLevel, coach := levelCoach(outcome, settings)
 	title, subtitle := gameOverText(outcome, settings, player)
 	return tui.GameOver(session, tui.GameOverOptions{

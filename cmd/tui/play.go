@@ -140,8 +140,9 @@ func runPlay(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	exitCode := runLine(g, bufio.NewScanner(stdin), stdout, stderr, playerColor, *levelFlag, eng, record, recordTakeBack)
 
 	result := sessionResult(g, playerColor)
-	if err := st.EndSession(sessionID, result); err != nil {
-		fmt.Fprintf(stderr, "session: %v\n", err)
+	finish, finishErr := st.FinishGame(sessionID, result, 0)
+	if finishErr != nil {
+		fmt.Fprintf(stderr, "session: %v\n", finishErr)
 	}
 	if recordErr != nil {
 		fmt.Fprintf(stderr, "log: %v\n", recordErr)
@@ -154,11 +155,8 @@ func runPlay(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			}
 		}
 	}
-	summary, err := st.Summary(sessionID)
-	if err != nil {
-		fmt.Fprintf(stderr, "summary: %v\n", err)
-	} else {
-		printSummary(stdout, summary, result)
+	if finishErr == nil {
+		printSummary(stdout, finish.Summary, result)
 	}
 	return exitCode
 }

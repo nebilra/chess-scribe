@@ -54,15 +54,16 @@ func runDrillApp(session *tui.Session, st *store.Store, opts appOptions, presele
 	if err != nil {
 		return err
 	}
-	attempts, _, runErr := tui.DrillScreen(session, drills, opts.noPixel, func(sub store.Submission) error {
+	_, _, runErr := tui.DrillScreen(session, drills, opts.noPixel, func(sub store.Submission) error {
 		return st.Record(sessionID, sub)
 	})
-	if err := st.EndSession(sessionID, ""); err != nil && runErr == nil {
-		runErr = err
+	summary, finishErr := st.FinishDrill(sessionID)
+	if runErr == nil {
+		runErr = finishErr
 	}
 	if runErr != nil {
 		_ = tui.Notice(session, "DRILL STOPPED", runErr.Error())
 		return nil
 	}
-	return tui.DrillSummary(session, attempts)
+	return tui.DrillSummary(session, summary)
 }

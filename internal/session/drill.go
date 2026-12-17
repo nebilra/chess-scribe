@@ -2,8 +2,6 @@ package session
 
 import (
 	"errors"
-	"math"
-	"sort"
 	"strings"
 	"time"
 
@@ -13,7 +11,6 @@ import (
 	"github.com/patrix/chess-scribe/internal/drill"
 	"github.com/patrix/chess-scribe/internal/game"
 	"github.com/patrix/chess-scribe/internal/hint"
-	"github.com/patrix/chess-scribe/internal/progress"
 	"github.com/patrix/chess-scribe/internal/san"
 	"github.com/patrix/chess-scribe/internal/store"
 )
@@ -33,18 +30,7 @@ type drillCorrection struct {
 }
 
 // DrillAttempt is one graded answer, in the shape stored in the submission log.
-type DrillAttempt struct {
-	Ply          int
-	FEN          string
-	Typed        string
-	Normalized   string
-	ResolvedUCI  string
-	CanonicalSAN string
-	Outcome      san.Outcome
-	Class        san.ErrorClass
-	MS           int
-	HintLevel    int
-}
+type DrillAttempt = drill.Attempt
 
 // DrillStats counts outcomes in the current set.
 type DrillStats struct {
@@ -547,64 +533,4 @@ func DrillVerdict(d drill.Drill, result san.Result, outcome san.Outcome) (string
 	default:
 		return "✗ " + result.Explanation, StyleRed
 	}
-}
-
-// DrillClassCount is one ranked error class on the drill summary.
-type DrillClassCount struct {
-	Class san.ErrorClass
-	Count int
-	Label string
-}
-
-// DrillSummary is the computed end-of-set report.
-type DrillSummary struct {
-	Total     int
-	Exact     int
-	Inexact   int
-	Corrected int
-	Rejected  int
-	ExactRate float64
-	MedianMS  int
-	Classes   []DrillClassCount
-}
-
-// SummarizeDrill computes the drill-set summary from graded attempts.
-func SummarizeDrill(attempts []DrillAttempt) DrillSummary {
-	summary := DrillSummary{Total: len(attempts), Classes: make([]DrillClassCount, 0)}
-	if len(attempts) == 0 {
-		return summary
-	}
-	counts := make(map[san.Outcome]int)
-	classes := make(map[san.ErrorClass]int)
-	times := make([]int, 0, len(attempts))
-	for _, attempt := range attempts {
-		counts[attempt.Outcome]++
-		times = append(times, attempt.MS)
-		if attempt.Class != "" {
-			classes[attempt.Class]++
-		}
-	}
-	sort.Ints(times)
-	median := times[len(times)/2]
-	if len(times)%2 == 0 {
-		median = (times[len(times)/2-1] + times[len(times)/2]) / 2
-	}
-	summary.Exact = counts[san.Exact]
-	summary.Inexact = counts[san.Inexact]
-	summary.Corrected = counts[san.Corrected]
-	summary.Rejected = counts[san.Rejected]
-	summary.MedianMS = median
-	summary.ExactRate = math.Round(float64(summary.Exact) / float64(len(attempts)) * 100)
-	sorted := make([]DrillClassCount, 0, len(classes))
-	for class, count := range classes {
-		sorted = append(sorted, DrillClassCount{Class: class, Count: count, Label: progress.ClassLabel(class)})
-	}
-	sort.Slice(sorted, func(i, j int) bool {
-		if sorted[i].Count != sorted[j].Count {
-			return sorted[i].Count > sorted[j].Count
-		}
-		return sorted[i].Class < sorted[j].Class
-	})
-	summary.Classes = sorted
-	return summary
 }

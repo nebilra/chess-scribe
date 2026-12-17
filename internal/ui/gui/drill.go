@@ -8,6 +8,7 @@ import (
 
 	"github.com/patrix/chess-scribe/internal/board"
 	"github.com/patrix/chess-scribe/internal/drill"
+	"github.com/patrix/chess-scribe/internal/progress"
 	"github.com/patrix/chess-scribe/internal/session"
 	"github.com/patrix/chess-scribe/internal/store"
 )
@@ -274,34 +275,20 @@ func (a *App) drillEnd() State {
 }
 
 func (a *App) finishDrillLocked(ds *drillSession) {
-	if ds == nil || ds.closed {
-		return
-	}
-	ds.settle.stop()
-	if err := a.st.EndSession(ds.sessionID, ""); err != nil {
-		ds.closed = true
-		if a.drill == ds {
-			a.drill = nil
-		}
-		a.notice = &NoticeView{Title: "DRILL STOPPED", Message: err.Error()}
-		a.screen = ScreenHome
-		return
-	}
-	summary := buildDrillSummary(ds.drill.Attempts())
-	ds.closed = true
-	if a.drill == ds {
-		a.drill = nil
-	}
-	a.drillSummary = summary
-	a.screen = ScreenDrillSummary
+	a.closeDrillLocked(ds)
 }
 
 func (a *App) endDrillLocked(ds *drillSession) {
+	a.closeDrillLocked(ds)
+}
+
+func (a *App) closeDrillLocked(ds *drillSession) {
 	if ds == nil || ds.closed {
 		return
 	}
 	ds.settle.stop()
-	if err := a.st.EndSession(ds.sessionID, ""); err != nil {
+	summary, err := a.st.FinishDrill(ds.sessionID)
+	if err != nil {
 		ds.closed = true
 		if a.drill == ds {
 			a.drill = nil
@@ -310,12 +297,11 @@ func (a *App) endDrillLocked(ds *drillSession) {
 		a.screen = ScreenHome
 		return
 	}
-	summary := buildDrillSummary(ds.drill.Attempts())
 	ds.closed = true
 	if a.drill == ds {
 		a.drill = nil
 	}
-	a.drillSummary = summary
+	a.drillSummary = drillSummaryView(summary)
 	a.screen = ScreenDrillSummary
 }
 
@@ -427,8 +413,7 @@ func (a *App) drillCancelSelection() State {
 	return a.publish()
 }
 
-func buildDrillSummary(attempts []session.DrillAttempt) *DrillSummaryView {
-	summary := session.SummarizeDrill(attempts)
+func drillSummaryView(summary drill.Summary) *DrillSummaryView {
 	view := &DrillSummaryView{
 		Total:     summary.Total,
 		Exact:     summary.Exact,
@@ -440,7 +425,7 @@ func buildDrillSummary(attempts []session.DrillAttempt) *DrillSummaryView {
 		Classes:   make([]ClassCount, 0, len(summary.Classes)),
 	}
 	for _, item := range summary.Classes {
-		view.Classes = append(view.Classes, ClassCount{Label: item.Label, Count: item.Count})
+		view.Classes = append(view.Classes, ClassCount{Label: progress.ClassLabel(item.Class), Count: item.Count})
 	}
 	return view
 }
