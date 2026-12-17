@@ -21,7 +21,7 @@ run the engine integration tests and to try `play`, `tune`, or hints.
 git clone https://github.com/nebilra/chess-scribe.git
 cd chess-scribe
 
-go build -o scribe ./cmd/scribe
+go build -o scribe ./cmd/tui
 
 # macOS: brew install stockfish
 # Debian / Ubuntu: sudo apt install stockfish

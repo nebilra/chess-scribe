@@ -19,9 +19,30 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - run: go vet ./...
-      - run: go build ./...
-      - run: go test ./...
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: cmd/gui/frontend/package-lock.json
+      - name: Frontend dependencies
+        working-directory: cmd/gui/frontend
+        run: npm ci --no-audit --no-fund
+      - name: Frontend type check
+        working-directory: cmd/gui/frontend
+        run: npm run check
+      - name: Frontend build
+        working-directory: cmd/gui/frontend
+        run: npm run build
+      - name: Vet
+        run: |
+          go vet ./...
+          go vet -tags "gui,purego,production" ./cmd/gui
+      - name: Build
+        run: |
+          go build ./...
+          CGO_ENABLED=0 go build -tags "gui,purego,production" -o /tmp/scribe-gui ./cmd/gui
+      - name: Test
+        run: go test ./...
 
   build:
     name: Build ${{ matrix.goos }}/${{ matrix.goarch }}
@@ -38,33 +59,28 @@ jobs:
           - { goos: darwin, goarch: arm64 }
           - { goos: windows, goarch: amd64 }
           - { goos: windows, goarch: arm64 }
-    env:
-      CGO_ENABLED: "0"
-      GOOS: ${{ matrix.goos }}
-      GOARCH: ${{ matrix.goarch }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
           cache: true
-      - name: Build archive
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: cmd/gui/frontend/package-lock.json
+      - name: Build TUI and GUI archives
         shell: bash
         run: |
           set -euo pipefail
           version="${GITHUB_REF_NAME#v}"
-          ext=""
-          if [ "$GOOS" = "windows" ]; then ext=".exe"; fi
-
-          mkdir -p dist
-          go build -trimpath -ldflags="-s -w" -o "dist/scribe${ext}" ./cmd/scribe
-
-          name="scribe_${version}_${GOOS}_${GOARCH}"
-          if [ "$GOOS" = "windows" ]; then
-            (cd dist && zip -q "${name}.zip" "scribe${ext}")
-          else
-            tar -czf "dist/${name}.tar.gz" -C dist scribe
-          fi
+          ./scripts/build.sh \
+            --os "${{ matrix.goos }}" \
+            --arch "${{ matrix.goarch }}" \
+            --component all \
+            --version "$version" \
+            --out dist
       - uses: actions/upload-artifact@v4
         with:
           name: scribe-${{ matrix.goos }}-${{ matrix.goarch }}

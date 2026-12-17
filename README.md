@@ -4,9 +4,11 @@
 
 [![CI](https://github.com/nebilra/chess-scribe/actions/workflows/ci.yml/badge.svg)](https://github.com/nebilra/chess-scribe/actions/workflows/ci.yml)
 
-chess-scribe is a terminal chess trainer. You play Stockfish by writing every
-move in standard algebraic notation; it grades the notation itself, not only the
-move, and shows you which mistakes you keep making.
+chess-scribe is a chess notation trainer with both a terminal UI and a native
+desktop GUI. You play Stockfish by writing every move in standard algebraic
+notation; it grades the notation itself, not only the move, and shows you which
+mistakes you keep making. Both front ends share the same engine, notation
+resolver, drills, sprint, and local SQLite history.
 
 ## Demo
 
@@ -36,6 +38,9 @@ ambiguous, which knight you meant, and that the answer was `Nbd2`.
   reading the SAN onto the board, and the mistakes from your own games.
 - **Visible progress.** A 30-day report tracks exact rate, errors per 100 moves,
   drill median, per-mode activity, clean Score Sheet wins, and every error class.
+- **Two front ends, one core.** Use the fast raw-terminal TUI or the Wails v3
+  desktop app with a Svelte 5 interface — same modes, same progress, same
+  database.
 - **Local and quiet.** One binary plus Stockfish, and a local SQLite file. No
   account, no telemetry.
 
@@ -43,34 +48,81 @@ ambiguous, which knight you meant, and that the answer was `Nbd2`.
 
 You need:
 
-- A terminal of at least 72×22 for the full-screen game and Sprint. The menu
-  works at 60×22; `play`, `drill`, and `progress` have `--line` fallbacks.
+- A terminal of at least 72×22 for the TUI's full-screen game and Sprint. The
+  menu works at 60×22; `play`, `drill`, and `progress` have `--line` fallbacks.
 - [Stockfish](https://stockfishchess.org/) on `PATH`, or pass `--engine PATH`.
   Sprint, Daily, Drill, and Progress work without it.
+- For the desktop GUI: Linux needs GTK4 + WebKitGTK 6.0 (for example
+  `libgtk-4-1` and `libwebkitgtk-6.0-4` on Debian/Ubuntu, or `gtk4` and
+  `webkitgtk6.0` on Fedora), or build the legacy GTK3 variant with `--gtk3`;
+  macOS 12 or newer; Windows 10/11 with the WebView2 runtime (already present
+  on current Windows). The GUI uses Wails v3's CGO-free `purego` backend, so it
+  ships as a single binary with no extra shared libraries of its own.
 
 ### Prebuilt binary
 
-Download the archive for your platform from
+Download the archives for your platform from
 [Releases](https://github.com/nebilra/chess-scribe/releases). Builds are
-published for Linux, macOS, and Windows on amd64 and arm64.
+published for the TUI (`scribe`) and the desktop GUI (`scribe-gui`) on Linux,
+macOS, and Windows for amd64 and arm64.
 
-On macOS or Linux:
+TUI on macOS or Linux:
 
 ```sh
-tar -xzf scribe_*.tar.gz   # the archive you downloaded
+tar -xzf scribe_*.tar.gz   # the TUI archive you downloaded
 sudo install -m 755 scribe /usr/local/bin/scribe
 ```
 
-On Windows, extract `scribe.exe` and add its folder to `PATH`.
+TUI on Windows: extract `scribe.exe` and add its folder to `PATH`.
+
+GUI on Linux or Windows:
+
+```sh
+tar -xzf scribe-gui_*_linux_*.tar.gz   # or unzip scribe-gui_*_windows_*.zip
+chmod +x scribe-gui
+./scribe-gui                           # scribe-gui.exe on Windows
+```
+
+On macOS, extract the GUI archive and move `scribe-gui.app` to Applications
+(or run `open scribe-gui.app`). The app bundle is ad-hoc built and unsigned;
+if Gatekeeper blocks a downloaded build, right-click → Open or allow it in
+System Settings → Privacy & Security.
 
 ### From source
 
-Go 1.25 or newer is required.
+Go 1.26 or newer is required (Wails v3 selects Go 1.26). Node.js 20+ with npm
+is required only for the GUI frontend.
 
 ```sh
 git clone https://github.com/nebilra/chess-scribe.git
 cd chess-scribe
-go build -trimpath -o scribe ./cmd/scribe
+go build -trimpath -o scribe ./cmd/tui
+```
+
+Build the desktop GUI (and any release archive) with the build script:
+
+```sh
+./scripts/build.sh                         # host platform, TUI + GUI
+./scripts/build.sh --os windows --arch amd64
+./scripts/build.sh --os all --arch all --version 0.2.0
+```
+
+The script cross-compiles both the TUI and the Wails GUI for Linux, macOS, and
+Windows on amd64 and arm64 into `dist/` archives named
+`scribe_<version>_<os>_<arch>.tar.gz|.zip` and
+`scribe-gui_<version>_<os>_<arch>.tar.gz|.zip`. Use
+`--component tui` or `--component gui` to build one front end, and `--gtk3` to
+link the Linux GUI against GTK3 + WebKit2GTK 4.1 instead of GTK4 + WebKitGTK
+6.0. No C toolchain is needed thanks to the `purego` Wails backend.
+
+To build the GUI manually:
+
+```sh
+cd cmd/gui/frontend
+npm ci
+npm run build
+cd ../../..
+CGO_ENABLED=0 go build -tags "gui,purego,production" -o scribe-gui ./cmd/gui
 ```
 
 ### Install Stockfish
@@ -93,6 +145,57 @@ uses it.
 
 ## Usage
 
+### Desktop GUI
+
+```sh
+scribe-gui
+```
+
+opens the desktop app: the same menu (Free Play, Score Sheet, Sprint, Daily,
+Drill, Progress, and Theme), the same setup screen (Stockfish level 1–12 and
+colour), and the same local SQLite history as the TUI. The GUI is built with
+Wails v3 and Svelte 5 and reuses the core packages; only the view and input
+layer differ.
+
+Everything works end to end in the GUI:
+
+- **Play** — type moves in SAN, auto-submit on complete moves, Enter to submit,
+  corrections and ambiguity prompts with y/n, hints and takebacks in Free Play,
+  three-strike Score Sheet, pause menu (hint, takeback, flip, resign, help,
+  quit), result screen with mistakes/classes/PGN and rematch/next level/drill
+  actions.
+- **Sprint and Daily** — intro with top five, live clock and streaks, stage
+  progression, miss list, daily streak and one-scored-run rule.
+- **Drill** — all five types, including reading drills with clickable squares
+  as well as arrow-key cursor/Enter selection, hints, corrections, and the
+  end-of-set summary.
+- **Progress and Themes** — the 30-day report, and live theme preview saved to
+  the same `theme` setting as the TUI.
+- **Same flags and data** — `--engine`, `--db`, `--pgn`, `--fen`, `--level`,
+  `--color`, `--mode`, `--theme`, plus subcommands `play`, `sprint`, `daily`,
+  `drill`, `progress`, `theme` (or `--start SCREEN`) to open a screen directly.
+  For example:
+
+```sh
+scribe-gui play --level 6 --color black --pgn game.pgn
+scribe-gui --db ~/study.db progress
+scribe-gui drill --theme gruvbox
+```
+
+The GUI keeps the same keyboard model as the TUI: typing submits complete
+moves automatically, Enter submits, `?` hints, `u` takes back, `↑` recalls
+input, `Esc` opens the pause menu, and `Ctrl-U` clears input. In reading
+drills you can click the piece and destination or use the arrow keys and
+Enter. When the app is built with the `server` build tag it can also be
+previewed in a browser:
+
+```sh
+CGO_ENABLED=0 go build -tags "gui,server,production" -o scribe-gui-server ./cmd/gui
+WAILS_SERVER_PORT=8080 ./scribe-gui-server
+```
+
+### Terminal UI
+
 ```sh
 scribe
 ```
@@ -106,8 +209,9 @@ also available as subcommands.
 The default **Slate** scheme uses quiet blue-grey surfaces and a steel-blue
 accent. The menu's **Theme** entry (or `t` on the menu) opens a live preview
 picker with Tokyo Night, Gruvbox, Catppuccin Mocha, Nord, Dracula, and One Dark.
-Your choice is saved in the local database and applies to every screen. Any TUI
-command also accepts `--theme NAME`, for example `scribe --theme gruvbox`; run
+Your choice is saved in the local database and applies to every screen in both
+the TUI and the GUI. Any TUI or GUI command also accepts `--theme NAME`, for
+example `scribe --theme gruvbox` or `scribe-gui --theme gruvbox`; run
 `scribe help` for the current list of IDs.
 
 ### Play a game
@@ -282,18 +386,36 @@ go vet ./...
 go test ./...
 ```
 
-The engine integration tests use Stockfish when it is on `PATH` and skip
-otherwise. `go test -short ./...` skips them explicitly.
+`cmd/gui` is behind the `gui` build tag so the default Go commands stay
+fast and work without GUI system libraries; the GUI core in `internal/ui/gui` is
+tested by the same `go test ./...` run. The engine integration tests use
+Stockfish when it is on `PATH` and skip otherwise. `go test -short ./...` skips
+them explicitly.
+
+Frontend checks and the GUI build:
+
+```sh
+cd cmd/gui/frontend
+npm ci
+npm run check
+npm run build
+cd ../../..
+CGO_ENABLED=0 go build -tags "gui,purego,production" ./cmd/gui
+go vet -tags "gui,purego,production" ./cmd/gui
+```
 
 The main packages:
 
 | Path | Responsibility |
 | --- | --- |
-| `cmd/scribe/` | CLI commands and flag handling |
-| `internal/tui/themes/` | TUI colour schemes, one module per palette |
+| `cmd/tui/` | CLI commands and flag handling |
+| `cmd/gui/` | Wails v3 desktop entry point and binding service |
+| `cmd/gui/frontend/` | Svelte 5 + Vite GUI view |
+| `internal/ui/gui/` | GUI view-model state machine reusing the core packages |
+| `internal/ui/tui/` | Full-screen TUI, layout, and board renderers |
+| `internal/ui/tui/themes/` | Colour schemes shared by the TUI and GUI |
 | `internal/san/` | SAN resolver, error classes, and grading |
 | `internal/game/` | Game state, move application, and PGN export |
-| `internal/tui/` | Full-screen UI, layout, and board renderers |
 | `internal/engine/` | Stockfish UCI adapter and level ladder |
 | `internal/drill/` | Drill generation and grading |
 | `internal/sprint/` | Sprint problem generation and scoring |
@@ -303,9 +425,21 @@ The main packages:
 The product spec, including the resolver rules and the milestones, is in
 [SPEC.md](SPEC.md).
 
-Releases are built by GitHub Actions. Pushing a `v*` tag runs the tests,
-cross-compiles all six targets, writes `checksums.txt`, and publishes a GitHub
-release.
+Releases are built by GitHub Actions (`.github/workflows/ci.yml`). Pull
+requests and pushes run the Go tests, frontend type check/build, and a GUI
+build. Pushing a `v*` tag builds both the TUI and the GUI for all six targets
+(Linux, macOS, Windows × amd64, arm64) with `scripts/build.sh`, writes
+`checksums.txt`, and publishes a GitHub release containing:
+
+- `scribe_<version>_<os>_<arch>.tar.gz|.zip` — TUI binary
+- `scribe-gui_<version>_<os>_<arch>.tar.gz|.zip` — GUI app (`.app` on macOS)
+- `checksums.txt` — SHA-256 checksums for all archives
+
+The same build script can be run locally for any target:
+
+```sh
+./scripts/build.sh --os all --arch all --component all
+```
 
 ## Contributing
 

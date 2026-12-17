@@ -6,3 +6,8 @@ coverage.out
 *.db-journal
 *.db-wal
 *.db-shm
+/scribe-gui
+/scribe-gui.exe
+/dist/
+cmd/gui/frontend/node_modules/
+cmd/gui/frontend/dist/
