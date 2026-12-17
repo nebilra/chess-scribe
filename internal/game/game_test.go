@@ -239,6 +239,20 @@ func TestStatus(t *testing.T) {
 	}
 }
 
+func TestPositionSnapshotIsIndependent(t *testing.T) {
+	g := NewStandard()
+	snap := g.PositionSnapshot()
+	if snap.String() != g.FEN() {
+		t.Fatalf("snapshot FEN = %q, want %q", snap.String(), g.FEN())
+	}
+	if err := g.Apply(g.Resolve("e4")); err != nil {
+		t.Fatalf("apply e4: %v", err)
+	}
+	if snap.String() == g.FEN() {
+		t.Fatal("snapshot changed after applying a move to the game")
+	}
+}
+
 func TestNewRejectsBadFEN(t *testing.T) {
 	if _, err := New("not a fen"); err == nil {
 		t.Fatal("New accepted an invalid FEN")

@@ -632,7 +632,7 @@ func (p *Play) PendingEngine() (EngineRequest, bool) {
 		return EngineRequest{}, false
 	}
 	p.enginePending = false
-	return EngineRequest{ID: p.engineToken, Position: p.game.Position()}, true
+	return EngineRequest{ID: p.engineToken, Position: p.game.PositionSnapshot()}, true
 }
 
 // EngineDone applies the engine's reply to the request with the given ID.
@@ -710,7 +710,7 @@ func (p *Play) PendingHint() (HintRequest, bool) {
 		return HintRequest{}, false
 	}
 	p.hintPending = false
-	return HintRequest{ID: p.hintToken, Position: p.game.Position(), Ply: p.hintPly}, true
+	return HintRequest{ID: p.hintToken, Position: p.game.PositionSnapshot(), Ply: p.hintPly}, true
 }
 
 // HintDone applies the engine's hint reply.

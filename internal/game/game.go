@@ -41,6 +41,17 @@ func (g *Game) Position() *chess.Position {
 	return g.pos
 }
 
+// PositionSnapshot returns an independent copy of the current position for
+// background engine calls; chess.Position lazily mutates internal caches when
+// queried, so sharing g.pos across goroutines races with game state reads.
+func (g *Game) PositionSnapshot() *chess.Position {
+	var pos chess.Position
+	if err := pos.UnmarshalText([]byte(g.pos.String())); err != nil {
+		panic(fmt.Sprintf("game: snapshot position: %v", err))
+	}
+	return &pos
+}
+
 func (g *Game) FEN() string {
 	return g.pos.String()
 }
